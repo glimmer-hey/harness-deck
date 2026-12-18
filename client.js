@@ -377,7 +377,7 @@
   function paintChip(host, version) {
     let chip = document.getElementById(CHIP_ID);
     if (!chip) {
-      chip = node("button", "margin-left:auto;height:22px;display:inline-flex;align-items:center;padding:0 10px;border-radius:8px;border:1px solid var(--border-strong,#8886);background:transparent;color:inherit;font-size:12px;font-weight:500;cursor:pointer;flex:0 0 auto");
+      chip = node("button", "margin-left:auto;height:22px;display:inline-flex;align-items:center;padding:0 10px;border-radius:8px;border:1px solid var(--border-strong,#8886);background:transparent;color:inherit;font-size:11px;font-weight:500;cursor:pointer;flex:0 0 auto");
       chip.id = CHIP_ID;
       chip.type = "button";
       chip.addEventListener("click", (event) => { event.preventDefault(); event.stopPropagation(); openOverlay(chip.dataset.version || ""); });
@@ -388,15 +388,15 @@
     const cut = getConfig().chipFull ? full.indexOf("-") : -1;
     if (cut > 0) {
       /* 预发布版本全称较长：在连字符处折成两行（0.3.0 / rc.4），不占横向空间。 */
-      chip.style.height = "30px";
-      chip.style.padding = "2px 9px";
+      chip.style.height = "24px";
+      chip.style.padding = "1px 8px";
       chip.style.flexDirection = "column";
       chip.style.justifyContent = "center";
-      chip.style.lineHeight = "1.05";
+      chip.style.lineHeight = "1";
       chip.style.whiteSpace = "nowrap";
       chip.textContent = "";
-      chip.appendChild(node("span", "font-size:11px;font-weight:600", full.slice(0, cut)));
-      chip.appendChild(node("span", "font-size:10px;opacity:.72", full.slice(cut + 1)));
+      chip.appendChild(node("span", "font-size:10px;font-weight:600", full.slice(0, cut)));
+      chip.appendChild(node("span", "font-size:9px;opacity:.72", full.slice(cut + 1)));
     } else {
       chip.style.height = "22px";
       chip.style.padding = "0 10px";
