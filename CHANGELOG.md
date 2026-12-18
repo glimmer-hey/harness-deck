@@ -23,4 +23,4 @@ adheres to [Semantic Versioning](https://semver.org/).
 ### Notes
 
 - 名称变化等同换身份：配置按版本隔离，升级后品牌位回到宿主默认，需要重新填文字或图片。
-- 合并自 `deepseek-harness-brand-replace` 1.3.3 与 `version-notes` 1.0.4，两者原有能力在本版完整保留。
+- 合并自 `dsh-brand-replace` 1.3.3 与 `version-notes` 1.0.4，两者原有能力在本版完整保留。
