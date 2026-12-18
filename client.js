@@ -31,6 +31,7 @@
   const ALIGNS = ["left", "center", "right"];
 
   let React = null;
+  let pluginCtx = null;
   const h = (type, props, ...children) => React.createElement(type, props, ...children);
 
   /* ---------------- configuration ---------------- */
@@ -422,7 +423,10 @@
     divider: { height: "0.5px", background: "var(--dsw-alias-border-l2)" },
     preview: { display: "flex", gap: "10px", flexWrap: "wrap" },
     pvBox: { display: "flex", alignItems: "center", padding: "12px 14px", borderRadius: "8px", border: "0.5px solid var(--dsw-alias-border-l2)", minWidth: "280px", overflow: "hidden" },
-    footer: { display: "flex", justifyContent: "flex-end" }
+    footer: { display: "flex", justifyContent: "flex-end" },
+    rowCard: { padding: "8px 10px", borderRadius: "8px", border: "0.5px solid var(--dsw-alias-border-l2)", display: "flex", flexDirection: "column", gap: "2px" },
+    badge: { fontSize: "11px", lineHeight: "18px", padding: "0 6px", borderRadius: "999px", border: "0.5px solid var(--dsw-alias-border-l2)", color: "var(--dsw-alias-label-secondary)" },
+    code: { fontSize: "11px", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", color: "var(--dsw-alias-label-secondary)" }
   };
 
   function Seg(props) {
@@ -709,6 +713,93 @@
     );
   }
 
+
+  /* ---------------- plugins page search tab (plugins.tab) ---------------- */
+
+  function localizedText(value) {
+    if (!value) return "";
+    if (typeof value === "string") return value;
+    if (typeof value === "object") {
+      if (typeof value.zh === "string" && value.zh) return value.zh;
+      if (typeof value.en === "string" && value.en) return value.en;
+      for (const key of Object.keys(value)) if (typeof value[key] === "string" && value[key]) return value[key];
+    }
+    return "";
+  }
+
+  function pluginSearchText(entry) {
+    const meta = entry.meta || {};
+    return [entry.entryId || "", entry.moduleName || "", localizedText(meta.title), localizedText(meta.description)].join(" ").toLowerCase();
+  }
+
+  function inventoryService() {
+    try {
+      if (pluginCtx && typeof pluginCtx.get === "function") {
+        const svc = pluginCtx.get("remote.pluginInventory");
+        if (svc && typeof svc.list === "function") return svc;
+      }
+    } catch (e) { /* ignore */ }
+    try {
+      const r = pluginCtx && pluginCtx.remote;
+      if (r && r.pluginInventory && typeof r.pluginInventory.list === "function") return r.pluginInventory;
+    } catch (e) { /* ignore */ }
+    return null;
+  }
+
+  function SearchTab() {
+    const [snap, setSnap] = React.useState(null);
+    const [query, setQuery] = React.useState("");
+    const [note, setNote] = React.useState("");
+
+    React.useEffect(() => {
+      let alive = true;
+      const svc = inventoryService();
+      if (!svc) { setNote("unavailable"); return () => { alive = false; }; }
+      Promise.resolve(svc.list()).then((res) => {
+        if (!alive) return;
+        if (res && res.ok && res.value) setSnap(res.value);
+        else setNote((res && res.error && (res.error.message || res.error.code)) || "读取失败");
+      }, (err) => { if (alive) setNote(String(err && err.message ? err.message : err)); });
+      return () => { alive = false; };
+    }, []);
+
+    const entries = snap && Array.isArray(snap.entries) ? snap.entries : null;
+    const needle = query.trim().toLowerCase();
+    const hits = entries ? (needle ? entries.filter((e) => pluginSearchText(e).indexOf(needle) >= 0) : entries) : [];
+
+    return h("div", { style: S.page },
+      h("div", { style: S.groupTitle }, "插件搜索"),
+      h("div", { style: S.body },
+        h("input", {
+          type: "search", value: query, placeholder: "按名称、模块名或描述筛选已安装插件…",
+          style: Object.assign({}, S.input, { maxWidth: "480px" }),
+          onChange: (e) => setQuery(e.target.value)
+        }),
+        h("span", { style: S.value }, entries ? (needle ? hits.length + " / " + entries.length : entries.length) + " 个条目" : "")
+      ),
+      note === "unavailable" ? h("div", { style: S.hint }, "这个宿主没有提供插件清单接口，无法搜索。") : null,
+      note && note !== "unavailable" ? h("div", { style: S.warn }, "读取插件清单失败：" + note) : null,
+      !entries && !note ? h("div", { style: S.hint }, "正在读取插件清单…") : null,
+      entries && hits.length === 0 ? h("div", { style: S.hint }, needle ? "没有匹配的插件。" : "插件清单为空。") : null,
+      h("div", { style: { display: "flex", flexDirection: "column", gap: "6px" } },
+        hits.map((e) => {
+          const meta = e.meta || {};
+          const title = localizedText(meta.title) || e.moduleName || e.entryId || "未命名";
+          const desc = localizedText(meta.description);
+          return h("div", { key: e.entryId || e.moduleName || title, style: S.rowCard },
+            h("div", { style: { display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" } },
+              h("span", { style: { fontSize: "13px", fontWeight: 600 } }, title),
+              h("span", { style: S.badge }, e.enabled ? "已启用" : "未启用"),
+              h("span", { style: S.badge }, String(e.fiberPhase === null || e.fiberPhase === undefined ? "无根 Fiber" : e.fiberPhase)),
+              h("code", { style: S.code }, e.moduleName || "")
+            ),
+            desc ? h("div", { style: S.hint }, desc) : null
+          );
+        })
+      )
+    );
+  }
+
   /* ---------------- activation ---------------- */
 
   window.__ModuleLoader__.load({
@@ -722,6 +813,7 @@
       exports.apply = function apply(ctx) {
         if (typeof window === "undefined") return;
         ensureStyle();
+        pluginCtx = ctx;
 
         /* 品牌位：只有填了文字或图片才接管，留空完全等同于宿主默认。 */
         ctx.slots.inject("sidebar.brand.name", () => {
@@ -756,6 +848,14 @@
           ctx.slots.register(
             { name: "settings.section", id: PLUGIN_ID, order: 46, label: "品牌与版本" },
             Settings
+          )
+        );
+
+        /* 插件页搜索页签：宿主 settings.plugins.tab 已在 0.2.2-rc.3 删除，现用 plugins.tab（list slot）。 */
+        ctx.slots.inject("plugins.tab", () =>
+          ctx.slots.register(
+            { name: "plugins.tab", id: PLUGIN_ID + ".search", order: 70, label: "插件搜索" },
+            SearchTab
           )
         );
 
