@@ -767,25 +767,41 @@
   }
 
   function SearchTab() {
-    const [snap, setSnap] = React.useState(null);
+    /* 以「组合包」为单位展示（与官方插件页同一数据源），子插件折叠在各自组合包下。 */
+    const [data, setData] = React.useState(null);
     const [query, setQuery] = React.useState("");
     const [note, setNote] = React.useState("");
+    const [open, setOpen] = React.useState({});
 
     React.useEffect(() => {
       let alive = true;
-      const svc = inventoryService();
-      if (!svc) { setNote("unavailable"); return () => { alive = false; }; }
-      Promise.resolve(svc.list()).then((res) => {
+      let pm = null;
+      try { if (pluginCtx && typeof pluginCtx.get === "function") pm = pluginCtx.get("remote.pluginManager"); } catch (e) { pm = null; }
+      if (!pm || typeof pm.listBundles !== "function" || typeof pm.listPlugins !== "function") { setNote("unavailable"); return () => { alive = false; }; }
+      Promise.all([pm.listBundles({}), pm.listPlugins()]).then(([b, p]) => {
         if (!alive) return;
-        if (res && res.ok && res.value) setSnap(res.value);
-        else setNote((res && res.error && (res.error.message || res.error.code)) || "读取失败");
+        if (b && b.ok && p && p.ok && Array.isArray(b.value)) setData({ bundles: b.value, plugins: Array.isArray(p.value) ? p.value : [] });
+        else setNote("读取失败");
       }, (err) => { if (alive) setNote(String(err && err.message ? err.message : err)); });
       return () => { alive = false; };
     }, []);
 
-    const entries = snap && Array.isArray(snap.entries) ? snap.entries : null;
+    const bundles = data ? data.bundles : null;
+    const byEntry = {};
+    if (data) for (const item of data.plugins) if (item && item.entryId) byEntry[item.entryId] = item;
+
     const needle = query.trim().toLowerCase();
-    const hits = entries ? (needle ? entries.filter((e) => pluginSearchText(e).indexOf(needle) >= 0) : entries) : [];
+    function bundleText(b) {
+      const m = b.meta || {};
+      const parts = [b.name || "", localizedText(m.title), localizedText(m.description), b.description || ""];
+      for (const r of (b.rows || [])) {
+        const rm = r.meta || {};
+        parts.push(r.moduleName || "", localizedText(rm.title), localizedText(rm.description));
+      }
+      return parts.join(" ").toLowerCase();
+    }
+    const list = bundles ? (needle ? bundles.filter((b) => bundleText(b).indexOf(needle) >= 0) : bundles) : [];
+    const bundleTitle = (b) => localizedText((b.meta || {}).title) || b.name || "未命名";
 
     return h("div", { style: S.page },
       h("div", { style: S.groupTitle }, "插件搜索"),
@@ -795,25 +811,41 @@
           style: Object.assign({}, S.input, { maxWidth: "480px" }),
           onChange: (e) => setQuery(e.target.value)
         }),
-        h("span", { style: S.value }, entries ? (needle ? hits.length + " / " + entries.length : entries.length) + " 个条目" : "")
+        h("span", { style: S.value }, bundles ? (needle ? list.length + " / " + bundles.length : bundles.length) + " 个组合包" : "")
       ),
-      note === "unavailable" ? h("div", { style: S.hint }, "这个宿主没有提供插件清单接口，无法搜索。") : null,
+      note === "unavailable" ? h("div", { style: S.hint }, "这个宿主没有提供插件管理器接口，无法搜索。") : null,
       note && note !== "unavailable" ? h("div", { style: S.warn }, "读取插件清单失败：" + note) : null,
-      !entries && !note ? h("div", { style: S.hint }, "正在读取插件清单…") : null,
-      entries && hits.length === 0 ? h("div", { style: S.hint }, needle ? "没有匹配的插件。" : "插件清单为空。") : null,
+      !bundles && !note ? h("div", { style: S.hint }, "正在读取插件清单…") : null,
+      bundles && list.length === 0 ? h("div", { style: S.hint }, needle ? "没有匹配的组合包或子插件。" : "插件清单为空。") : null,
       h("div", { style: { display: "flex", flexDirection: "column", gap: "6px" } },
-        hits.map((e) => {
-          const meta = e.meta || {};
-          const title = localizedText(meta.title) || e.moduleName || e.entryId || "未命名";
-          const desc = localizedText(meta.description);
-          return h("div", { key: e.entryId || e.moduleName || title, style: S.rowCard },
+        list.map((b) => {
+          const rows = b.rows || [];
+          const isOpen = !!open[b.name];
+          const desc = localizedText((b.meta || {}).description) || b.description || "";
+          return h("div", { key: b.name, style: S.rowCard },
             h("div", { style: { display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" } },
-              h("span", { style: { fontSize: "13px", fontWeight: 600 } }, title),
-              h("span", { style: S.badge }, e.enabled ? "已启用" : "未启用"),
-              h("span", { style: S.badge }, String(e.fiberPhase === null || e.fiberPhase === undefined ? "无根 Fiber" : e.fiberPhase)),
-              h("code", { style: S.code }, e.moduleName || "")
+              h("span", { style: { fontSize: "13px", fontWeight: 600 } }, bundleTitle(b)),
+              h("span", { style: S.badge }, b.enabled ? "已启用" : "未启用"),
+              b.version ? h("span", { style: S.badge }, "v" + b.version) : null,
+              h("code", { style: S.code }, b.name || ""),
+              rows.length ? h("button", {
+                type: "button", style: S.btn,
+                onClick: () => setOpen(Object.assign({}, open, { [b.name]: !isOpen }))
+              }, isOpen ? "收起 " + rows.length + " 个子插件" : rows.length + " 个子插件") : null
             ),
-            desc ? h("div", { style: S.hint }, desc) : null
+            desc ? h("div", { style: S.hint }, desc) : null,
+            isOpen ? h("div", { style: { display: "flex", flexDirection: "column", gap: "4px", marginTop: "4px" } },
+              rows.map((r) => {
+                const rm = r.meta || {};
+                const live = r.entryId ? byEntry[r.entryId] : null;
+                return h("div", { key: r.rowId || r.moduleName || "row", style: { display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" } },
+                  h("span", { style: { fontSize: "12px" } }, localizedText(rm.title) || r.moduleName || r.rowId || "未命名"),
+                  h("span", { style: S.badge }, (live ? live.enabled : r.enabled) ? "已启用" : "未启用"),
+                  h("span", { style: S.badge }, String((live && live.fiberPhase) || "—")),
+                  h("code", { style: S.code }, r.moduleName || "")
+                );
+              })
+            ) : null
           );
         })
       )
