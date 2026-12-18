@@ -8,7 +8,7 @@
  * 零轮询：启动时有界重试插胶囊，之后只监听品牌行自身与窗口聚焦。
  */
 (() => {
-  const PLUGIN_ID = "brand-deck";
+  const PLUGIN_ID = "harness-deck";
   const PLUGIN_VERSION = "1.4.0";
   const STYLE_ID = PLUGIN_ID + "-style";
   const CHIP_ID = PLUGIN_ID + "-chip";
@@ -62,7 +62,9 @@
       height: clamp(num(s.height, DEFAULT_HEIGHT), 12, MAX_HEIGHT),
       gap: clamp(num(s.gap, 10), 0, 80),
       showVersion: s.showVersion !== false,
-      chipFull: s.chipFull !== false
+      chipFull: s.chipFull !== false,
+      brandEnabled: s.brandEnabled !== false,
+      showSearchTab: s.showSearchTab !== false
     };
   }
 
@@ -578,6 +580,15 @@
 
       h("div", { style: S.groupTitle }, "内容"),
       h("div", { style: S.grid },
+        h(Row, { label: "品牌位" }),
+        h(Seg, {
+          value: cfg.brandEnabled,
+          options: [
+            { value: true, label: "启用" },
+            { value: false, label: "停用" }
+          ],
+          onChange: function (v) { update({ brandEnabled: v }); }
+        }),
         h(Row, { label: "文字" }),
         h("div", { style: S.body },
           h("input", {
@@ -726,6 +737,22 @@
         )
       ),
       h("div", { style: S.hint }, "胶囊默认显示宿主版本号全称（如 0.3.0-rc.4），也可切到尾段（如 rc.4）；点开是这一版的更新内容；正文来自 GitHub Releases（GitHub 发行页），读一次后缓存在本机，版本不变就不再联网。当前版本：" + (runningVersion || "未识别") + "。"),
+
+      h("div", { style: S.divider }),
+
+      h("div", { style: S.groupTitle }, "插件搜索"),
+      h("div", { style: S.grid },
+        h(Row, { label: "搜索页签" }),
+        h(Seg, {
+          value: cfg.showSearchTab,
+          options: [
+            { value: true, label: "显示" },
+            { value: false, label: "隐藏" }
+          ],
+          onChange: function (v) { update({ showSearchTab: v }); }
+        })
+      ),
+      h("div", { style: S.hint }, "显示时「设置 → 插件」的页签栏多一个「插件搜索」页签：按名称、模块名或描述筛选组合包，行内可开关与卸载。"),
 
       h("div", { style: S.footer },
         h("button", { type: "button", style: S.btn, onClick: reset }, "恢复宿主默认")
@@ -931,7 +958,7 @@
           let dispose = null;
           let registered = false;
           const sync = () => {
-            const want = effective(getConfig()).active;
+            const want = getConfig().brandEnabled && effective(getConfig()).active;
             if (want === registered) return;
             if (registered && dispose) { dispose(); dispose = null; }
             registered = want;
@@ -943,7 +970,7 @@
               );
             } catch (e) {
               registered = false;
-              console.error("[brand-deck] register failed:", e);
+              console.error("[harness-deck] register failed:", e);
             }
           };
           sync();
@@ -957,18 +984,38 @@
         /* 设置面板：品牌设置与版本开关同屏。 */
         ctx.slots.inject("settings.section", () =>
           ctx.slots.register(
-            { name: "settings.section", id: PLUGIN_ID, order: 46, label: "品牌与版本" },
+            { name: "settings.section", id: PLUGIN_ID, order: 46, label: "Harness 甲板" },
             Settings
           )
         );
 
         /* 插件页搜索页签：宿主 settings.plugins.tab 已在 0.2.2-rc.3 删除，现用 plugins.tab（list slot）。 */
-        ctx.slots.inject("plugins.tab", () =>
-          ctx.slots.register(
-            { name: "plugins.tab", id: PLUGIN_ID + ".search", order: 70, label: "插件搜索" },
-            SearchTab
-          )
-        );
+        ctx.slots.inject("plugins.tab", () => {
+          let dispose = null;
+          let registered = false;
+          const syncTab = () => {
+            const want = getConfig().showSearchTab;
+            if (want === registered) return;
+            if (registered && dispose) { dispose(); dispose = null; }
+            registered = want;
+            if (!want) return;
+            try {
+              dispose = ctx.slots.register(
+                { name: "plugins.tab", id: PLUGIN_ID + ".search", order: 70, label: "插件搜索" },
+                SearchTab
+              );
+            } catch (e) {
+              registered = false;
+              console.error("[harness-deck] register search tab failed:", e);
+            }
+          };
+          syncTab();
+          const off = subscribe(syncTab);
+          return () => {
+            off();
+            if (dispose) dispose();
+          };
+        });
 
         /* 版本胶囊：启动时有界重试，之后只靠品牌行自身变化与窗口聚焦兜底。 */
         const timers = [0, 300, 800, 1500, 2500, 4000].map((ms) => setTimeout(ensureChip, ms));

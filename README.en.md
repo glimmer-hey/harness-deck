@@ -1,4 +1,4 @@
-# Brand & version (`brand-deck`)
+# Harness deck (`harness-deck`)
 
 One sidebar plugin with two jobs: replace the brand text next to the whale with your own text or image,
 and keep a version chip at the right edge of the brand row that opens this release's notes. The whale
@@ -26,15 +26,14 @@ mark is left untouched and everything is reversible.
 ## Install
 
 1. Open **Settings → Plugins**.
-2. Paste the repository URL: `https://github.com/glimmer-hey/brand-deck`
+2. Paste the repository URL: `https://github.com/glimmer-hey/harness-deck`
 3. Enable the plugin.
 
 A local directory path works too when developing.
 
 ## Usage
 
-Open **Settings → Brand & version**: content, image, font, layout and version groups, with a
-**restore host default** button at the bottom.
+Open **Settings → Harness deck**: brand, image, font, layout, preview, version and plugin-search groups, with a **restore host default** button at the bottom.
 
 ## Privacy
 
