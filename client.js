@@ -817,23 +817,7 @@
     const bundleTitle = (b) => localizedText((b.meta || {}).title) || b.name || "未命名";
     const svc = pm();
 
-    return h("div", { style: S.page },
-      h("div", { style: S.groupTitle }, "插件搜索"),
-      h("div", { style: S.body },
-        h("input", {
-          type: "search", value: query, placeholder: "按名称、模块名或描述筛选已安装插件…",
-          style: Object.assign({}, S.input, { maxWidth: "480px" }),
-          onChange: (e) => setQuery(e.target.value)
-        }),
-        h("span", { style: S.value }, bundles ? (needle ? list.length + " / " + bundles.length : bundles.length) + " 个组合包" : "")
-      ),
-      message ? h("div", { style: S.hint }, message) : null,
-      note === "unavailable" ? h("div", { style: S.hint }, "这个宿主没有提供插件管理器接口，无法搜索。") : null,
-      note && note !== "unavailable" ? h("div", { style: S.warn }, "读取插件清单失败：" + note) : null,
-      !bundles && !note ? h("div", { style: S.hint }, "正在读取插件清单…") : null,
-      bundles && list.length === 0 ? h("div", { style: S.hint }, needle ? "没有匹配的组合包或子插件。" : "插件清单为空。") : null,
-      h("div", { style: { display: "flex", flexDirection: "column", gap: "6px" } },
-        list.map((b) => {
+    const renderBundle = (b) => {
           const rows = b.rows || [];
           const isOpen = !!open[b.name];
           const desc = localizedText((b.meta || {}).description) || b.description || "";
@@ -882,10 +866,37 @@
               })
             ) : null
           );
-        })
-      )
+    };
+
+    return h("div", { style: S.page },
+      h("div", { style: S.groupTitle }, "插件搜索"),
+      h("div", { style: S.body },
+        h("input", {
+          type: "search", value: query, placeholder: "按名称、模块名或描述筛选已安装插件…",
+          style: Object.assign({}, S.input, { maxWidth: "480px" }),
+          onChange: (e) => setQuery(e.target.value)
+        }),
+        h("span", { style: S.value }, bundles ? (needle ? list.length + " / " + bundles.length : bundles.length) + " 个组合包" : "")
+      ),
+      message ? h("div", { style: S.hint }, message) : null,
+      note === "unavailable" ? h("div", { style: S.hint }, "这个宿主没有提供插件管理器接口，无法搜索。") : null,
+      note && note !== "unavailable" ? h("div", { style: S.warn }, "读取插件清单失败：" + note) : null,
+      !bundles && !note ? h("div", { style: S.hint }, "正在读取插件清单…") : null,
+      bundles && list.length === 0 ? h("div", { style: S.hint }, needle ? "没有匹配的组合包或子插件。" : "插件清单为空。") : null,
+      (function () {
+        const official = list.filter((b) => b.official === true);
+        const third = list.filter((b) => b.official !== true);
+        const groups = [{ label: "官方插件", items: official }, { label: "第三方插件", items: third }];
+        return h("div", { style: { display: "flex", flexDirection: "column", gap: "14px" } },
+          groups.map((g) => h("div", { key: g.label, style: { display: "flex", flexDirection: "column", gap: "6px" } },
+            h("div", { style: S.groupTitle }, g.label + "（" + g.items.length + "）"),
+            g.items.length === 0 ? h("div", { style: S.hint }, "没有" + g.label + "。") : h("div", { style: { display: "flex", flexDirection: "column", gap: "6px" } }, g.items.map(renderBundle))
+          ))
+        );
+      })(),
     );
   }
+
 
   /* ---------------- activation ---------------- */
 
