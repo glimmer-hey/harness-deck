@@ -60,7 +60,8 @@
       width: clamp(num(s.width, DEFAULT_WIDTH), 0, MAX_WIDTH),
       height: clamp(num(s.height, DEFAULT_HEIGHT), 12, MAX_HEIGHT),
       gap: clamp(num(s.gap, 10), 0, 80),
-      showVersion: s.showVersion !== false
+      showVersion: s.showVersion !== false,
+      chipFull: s.chipFull !== false
     };
   }
 
@@ -157,6 +158,26 @@
     listeners.add(fn);
     return () => { listeners.delete(fn); };
   }
+
+  /* ---------------- styles ---------------- */
+
+  const CSS = [
+    "[data-br-img]{user-select:none;pointer-events:none;display:block;}",
+    "[data-br-img][data-br-tone=dark]{display:none !important;}",
+    "body[data-ds-dark-theme] [data-br-img][data-br-tone=dark]{display:block !important;}",
+    "body[data-ds-dark-theme] [data-br-img][data-br-tone=light]{display:none !important;}",
+    "[data-br-text]{height:var(--br-h,24px);line-height:var(--br-h,24px);font-size:calc(var(--br-h,24px) * .78);letter-spacing:.02em;white-space:nowrap;color:var(--dsw-alias-label-primary);display:inline-block;}"
+  ].join("\n");
+
+  function ensureStyle() {
+    if (typeof document === "undefined") return;
+    if (document.getElementById(STYLE_ID)) return;
+    const el = document.createElement("style");
+    el.id = STYLE_ID;
+    el.textContent = CSS;
+    (document.head || document.documentElement).appendChild(el);
+  }
+
 
   /* ---------------- version: local cache ---------------- */
 
@@ -362,7 +383,7 @@
     }
     if (chip.parentElement !== host) host.appendChild(chip);
     chip.dataset.version = version;
-    chip.textContent = shortLabel(version);
+    chip.textContent = getConfig().chipFull ? (version || "版本") : shortLabel(version);
     chip.title = version ? "当前版本 " + version + "：查看本版更新说明" : "查看版本更新说明";
   }
   let observer = null;
@@ -663,6 +684,15 @@
           ],
           onChange: function (v) { update({ showVersion: v }); }
         }),
+        h(Row, { label: "胶囊文字" }),
+        h(Seg, {
+          value: cfg.chipFull,
+          options: [
+            { value: true, label: "全称" },
+            { value: false, label: "尾段" }
+          ],
+          onChange: function (v) { update({ chipFull: v }); }
+        }),
         h(Row, { label: "更新说明" }),
         h("div", { style: S.body },
           h("button", {
@@ -671,7 +701,7 @@
           }, "查看本版说明")
         )
       ),
-      h("div", { style: S.hint }, "胶囊显示宿主版本号的尾段（如 rc.4），点开是这一版的更新内容；正文来自 GitHub Releases（GitHub 发行页），读一次后缓存在本机，版本不变就不再联网。当前版本：" + (runningVersion || "未识别") + "。"),
+      h("div", { style: S.hint }, "胶囊默认显示宿主版本号全称（如 0.3.0-rc.4），也可切到尾段（如 rc.4）；点开是这一版的更新内容；正文来自 GitHub Releases（GitHub 发行页），读一次后缓存在本机，版本不变就不再联网。当前版本：" + (runningVersion || "未识别") + "。"),
 
       h("div", { style: S.footer },
         h("button", { type: "button", style: S.btn, onClick: reset }, "恢复宿主默认")
