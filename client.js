@@ -813,59 +813,67 @@
       }
       return parts.join(" ").toLowerCase();
     }
-    const list = bundles ? (needle ? bundles.filter((b) => bundleText(b).indexOf(needle) >= 0) : bundles) : [];
+    /* 只看「已安装」和「官方可选」：listBundles 还带 9 个官方运行骨架（base、web-app…），不算插件。 */
+    const all = bundles ? bundles.filter((b) => b.installed || b.official) : null;
+    const list = all ? (needle ? all.filter((b) => bundleText(b).indexOf(needle) >= 0) : all) : [];
     const bundleTitle = (b) => localizedText((b.meta || {}).title) || b.name || "未命名";
     const svc = pm();
 
+    const switchButton = (on, disabled, onClick, tip) => h("button", {
+      type: "button", title: tip, "aria-label": tip, disabled: disabled, onClick: onClick,
+      style: { position: "relative", width: "30px", height: "18px", borderRadius: "9px", border: "0", padding: "0", cursor: disabled ? "default" : "pointer", flex: "0 0 auto",
+        background: on ? "var(--dsw-alias-state-business-primary, #4a6cf7)" : "var(--dsw-alias-border-l2, #55556a)", opacity: disabled ? 0.5 : 1 }
+    }, h("span", { style: { position: "absolute", top: "2px", left: on ? "14px" : "2px", width: "14px", height: "14px", borderRadius: "50%", background: "#fff", display: "block" } }));
+
     const renderBundle = (b) => {
-          const rows = b.rows || [];
-          const isOpen = !!open[b.name];
-          const desc = localizedText((b.meta || {}).description) || b.description || "";
-          const working = busy === b.name;
-          const arming = arm === b.name;
-          return h("div", { key: b.name, style: S.rowCard },
-            h("div", { style: { display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" } },
-              h("span", { style: { fontSize: "13px", fontWeight: 600 } }, bundleTitle(b)),
-              h("span", { style: S.badge }, b.enabled ? "已启用" : "未启用"),
-              b.version ? h("span", { style: S.badge }, "v" + b.version) : null,
-              h("code", { style: S.code }, b.name || ""),
-              /* 操作区固定在每行最右侧，位置与顺序一致。 */
-              h("div", { style: { marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: "6px", flex: "0 0 auto" } },
-                rows.length ? h("button", {
-                  type: "button", style: S.btn,
-                  onClick: () => setOpen(Object.assign({}, open, { [b.name]: !isOpen }))
-                }, isOpen ? "收起 " + rows.length + " 个子插件" : rows.length + " 个子插件") : null,
-                h("button", {
-                  type: "button", style: S.btn, disabled: working || !svc,
-                  onClick: () => act(b.name, () => svc.setBundleEnabled(b.name, !b.enabled))
-                }, working ? "…" : (b.enabled ? "停用" : "启用")),
-                b.removable ? (arming
-                  ? h("button", { type: "button", style: S.btnOn, disabled: working, onClick: () => { setArm(""); act(b.name, () => svc.removeBundle(b.name)); } }, "确认卸载")
-                  : h("button", { type: "button", style: S.btn, disabled: working, onClick: () => setArm(b.name) }, "卸载")) : null,
-                arming ? h("button", { type: "button", style: S.btn, onClick: () => setArm("") }, "取消") : null
-              )
-            ),
-            desc ? h("div", { style: S.hint }, desc) : null,
-            isOpen ? h("div", { style: { display: "flex", flexDirection: "column", gap: "4px", marginTop: "4px" } },
-              rows.map((r) => {
-                const rm = r.meta || {};
-                const live = r.entryId ? byEntry[r.entryId] : null;
-                const on = live ? live.enabled : !!r.enabled;
-                return h("div", { key: r.rowId || r.moduleName || "row", style: { display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" } },
-                  h("span", { style: { fontSize: "12px" } }, localizedText(rm.title) || r.moduleName || r.rowId || "未命名"),
-                  h("span", { style: S.badge }, on ? "已启用" : "未启用"),
-                  h("span", { style: S.badge }, String((live && live.fiberPhase) || "—")),
-                  h("code", { style: S.code }, r.moduleName || ""),
-                  r.entryId ? h("div", { style: { marginLeft: "auto", flex: "0 0 auto" } },
-                    h("button", {
-                      type: "button", style: S.btn, disabled: busy === r.entryId,
-                      onClick: () => act(r.entryId, () => svc.setPluginEnabled(r.entryId, !on))
-                    }, busy === r.entryId ? "…" : (on ? "停用" : "启用"))
-                  ) : null
-                );
-              })
-            ) : null
-          );
+      const rows = b.rows || [];
+      const isOpen = !!open[b.name];
+      const desc = localizedText((b.meta || {}).description) || b.description || "";
+      const working = busy === b.name;
+      const arming = arm === b.name;
+      const icon = (b.meta || {}).icon;
+      const initial = (bundleTitle(b) || "?").slice(0, 1);
+      return h("div", { key: b.name, style: S.rowCard },
+        h("div", { style: { display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" } },
+          icon
+            ? h("img", { src: icon, alt: "", style: { width: "28px", height: "28px", borderRadius: "7px", objectFit: "contain", flex: "0 0 auto" } })
+            : h("div", { style: { width: "28px", height: "28px", borderRadius: "7px", background: "var(--dsw-alias-bg-subtle, #ffffff14)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "12px", fontWeight: 600, flex: "0 0 auto" } }, initial),
+          h("div", { style: { display: "flex", flexDirection: "column", minWidth: 0 } },
+            h("span", { style: { fontSize: "13px", fontWeight: 600 } }, bundleTitle(b)),
+            h("code", { style: S.code }, b.name || "")
+          ),
+          h("span", { style: S.badge }, b.enabled ? "已启用" : "未启用"),
+          b.version ? h("span", { style: S.badge }, "v" + b.version) : null,
+          h("div", { style: { marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: "6px", flex: "0 0 auto" } },
+            rows.length ? h("button", {
+              type: "button", style: S.btn,
+              onClick: () => setOpen(Object.assign({}, open, { [b.name]: !isOpen }))
+            }, isOpen ? "收起 " + rows.length + " 个子插件" : rows.length + " 个子插件") : null,
+            switchButton(b.enabled, working || !svc, () => act(b.name, () => svc.setBundleEnabled(b.name, !b.enabled)), b.enabled ? "停用该组合包" : "启用该组合包"),
+            b.removable ? (arming
+              ? h("button", { type: "button", style: S.btnOn, disabled: working, onClick: () => { setArm(""); act(b.name, () => svc.removeBundle(b.name)); } }, "确认卸载")
+              : h("button", { type: "button", style: S.btn, disabled: working, onClick: () => setArm(b.name) }, "卸载")) : null,
+            arming ? h("button", { type: "button", style: S.btn, onClick: () => setArm("") }, "取消") : null
+          )
+        ),
+        desc ? h("div", { style: S.hint }, desc) : null,
+        isOpen ? h("div", { style: { display: "flex", flexDirection: "column", gap: "4px", marginTop: "4px" } },
+          rows.map((r) => {
+            const rm = r.meta || {};
+            const live = r.entryId ? byEntry[r.entryId] : null;
+            const on = live ? live.enabled : !!r.enabled;
+            return h("div", { key: r.rowId || r.moduleName || "row", style: { display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" } },
+              h("span", { style: { fontSize: "12px" } }, localizedText(rm.title) || r.moduleName || r.rowId || "未命名"),
+              h("span", { style: S.badge }, on ? "已启用" : "未启用"),
+              h("span", { style: S.badge }, String((live && live.fiberPhase) || "—")),
+              h("code", { style: S.code }, r.moduleName || ""),
+              r.entryId ? h("div", { style: { marginLeft: "auto", flex: "0 0 auto" } },
+                switchButton(on, busy === r.entryId, () => act(r.entryId, () => svc.setPluginEnabled(r.entryId, !on)), on ? "停用该子插件" : "启用该子插件")
+              ) : null
+            );
+          })
+        ) : null
+      );
     };
 
     return h("div", { style: S.page },
@@ -876,27 +884,30 @@
           style: Object.assign({}, S.input, { maxWidth: "480px" }),
           onChange: (e) => setQuery(e.target.value)
         }),
-        h("span", { style: S.value }, bundles ? (needle ? list.length + " / " + bundles.length : bundles.length) + " 个组合包" : "")
+        h("span", { style: S.value }, all ? (needle ? list.length + " / " + all.length : all.length) + " 个组合包" : "")
       ),
       message ? h("div", { style: S.hint }, message) : null,
       note === "unavailable" ? h("div", { style: S.hint }, "这个宿主没有提供插件管理器接口，无法搜索。") : null,
       note && note !== "unavailable" ? h("div", { style: S.warn }, "读取插件清单失败：" + note) : null,
-      !bundles && !note ? h("div", { style: S.hint }, "正在读取插件清单…") : null,
-      bundles && list.length === 0 ? h("div", { style: S.hint }, needle ? "没有匹配的组合包或子插件。" : "插件清单为空。") : null,
+      !all && !note ? h("div", { style: S.hint }, "正在读取插件清单…") : null,
+      all && list.length === 0 ? h("div", { style: S.hint }, needle ? "没有匹配的组合包或子插件。" : "插件清单为空。") : null,
       (function () {
         const official = list.filter((b) => b.official === true);
         const third = list.filter((b) => b.official !== true);
         const groups = [{ label: "官方插件", items: official }, { label: "第三方插件", items: third }];
-        return h("div", { style: { display: "flex", flexDirection: "column", gap: "14px" } },
+        return h("div", { style: { display: "flex", flexDirection: "column", gap: "16px" } },
           groups.map((g) => h("div", { key: g.label, style: { display: "flex", flexDirection: "column", gap: "6px" } },
-            h("div", { style: S.groupTitle }, g.label + "（" + g.items.length + "）"),
+            h("div", { style: { display: "flex", alignItems: "center", gap: "8px", margin: "6px 0 2px" } },
+              h("span", { style: { width: "3px", height: "14px", borderRadius: "2px", background: "var(--dsw-alias-state-business-primary, #4a6cf7)", display: "inline-block" } }),
+              h("span", { style: { fontSize: "13px", fontWeight: 700, letterSpacing: ".04em", color: "var(--dsw-alias-label-primary)" } }, g.label),
+              h("span", { style: Object.assign({}, S.badge, { fontWeight: 600 }) }, String(g.items.length))
+            ),
             g.items.length === 0 ? h("div", { style: S.hint }, "没有" + g.label + "。") : h("div", { style: { display: "flex", flexDirection: "column", gap: "6px" } }, g.items.map(renderBundle))
           ))
         );
       })(),
     );
   }
-
 
   /* ---------------- activation ---------------- */
 
