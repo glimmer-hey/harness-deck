@@ -377,7 +377,7 @@
   function paintChip(host, version) {
     let chip = document.getElementById(CHIP_ID);
     if (!chip) {
-      chip = node("button", "margin-left:auto;height:22px;display:inline-flex;align-items:center;padding:0 10px;border-radius:999px;border:1px solid var(--border-strong,#8886);background:transparent;color:inherit;font-size:12px;font-weight:500;cursor:pointer;flex:0 0 auto");
+      chip = node("button", "margin-left:auto;height:22px;display:inline-flex;align-items:center;padding:0 10px;border-radius:8px;border:1px solid var(--border-strong,#8886);background:transparent;color:inherit;font-size:12px;font-weight:500;cursor:pointer;flex:0 0 auto");
       chip.id = CHIP_ID;
       chip.type = "button";
       chip.addEventListener("click", (event) => { event.preventDefault(); event.stopPropagation(); openOverlay(chip.dataset.version || ""); });
