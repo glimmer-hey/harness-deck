@@ -1,0 +1,4 @@
+# Inserted into the profile boot graph by the bundle patch declared in package.json.
+- insert:
+    - id: brand-deck
+      name: "brand-deck"
