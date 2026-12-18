@@ -384,7 +384,27 @@
     }
     if (chip.parentElement !== host) host.appendChild(chip);
     chip.dataset.version = version;
-    chip.textContent = getConfig().chipFull ? (version || "版本") : shortLabel(version);
+    const full = version || "版本";
+    const cut = getConfig().chipFull ? full.indexOf("-") : -1;
+    if (cut > 0) {
+      /* 预发布版本全称较长：在连字符处折成两行（0.3.0 / rc.4），不占横向空间。 */
+      chip.style.height = "30px";
+      chip.style.padding = "2px 9px";
+      chip.style.flexDirection = "column";
+      chip.style.justifyContent = "center";
+      chip.style.lineHeight = "1.05";
+      chip.style.whiteSpace = "nowrap";
+      chip.textContent = "";
+      chip.appendChild(node("span", "font-size:11px;font-weight:600", full.slice(0, cut)));
+      chip.appendChild(node("span", "font-size:10px;opacity:.72", full.slice(cut + 1)));
+    } else {
+      chip.style.height = "22px";
+      chip.style.padding = "0 10px";
+      chip.style.flexDirection = "row";
+      chip.style.justifyContent = "";
+      chip.style.lineHeight = "";
+      chip.textContent = getConfig().chipFull ? full : shortLabel(version);
+    }
     chip.title = version ? "当前版本 " + version + "：查看本版更新说明" : "查看版本更新说明";
   }
   let observer = null;
