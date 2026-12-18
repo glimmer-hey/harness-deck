@@ -21,4 +21,4 @@ jobs:
       - name: Use latest npm for trusted publishing
         run: npm install -g npm@latest
       - name: Publish
-        run: npm publish --provenance
+        run: npm publish --provenance --access public
