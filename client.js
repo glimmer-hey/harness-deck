@@ -9,7 +9,7 @@
  */
 (() => {
   const PLUGIN_ID = "harness-deck";
-  const PLUGIN_VERSION = "1.4.0";
+  const PLUGIN_VERSION = "1.4.1";
   const STYLE_ID = PLUGIN_ID + "-style";
   const CHIP_ID = PLUGIN_ID + "-chip";
   const STORAGE_KEY = PLUGIN_ID + ".config";
@@ -69,8 +69,10 @@
   }
 
   /**
-   * 配置按插件版本隔离：只有本版本写入的配置才被采用，其余一律回到默认。
-   * 这样每次发行都是默认设置，不会带着上一版的个人设置发布。
+   * 配置写入时带版本标记，读取时不因版本变化而丢弃：
+   * 只要还能解析成对象，就沿用上一版留下的设置，只把版本标记改写成当前版本。
+   * 这样升版不会把用户填的品牌文字、上传的图片和三个开关清空；
+   * 单字段校验交给 normalize，坏值仍会退回默认。
    */
   function getConfig() {
     if (!cache) {
@@ -79,10 +81,12 @@
         const saved = window.localStorage.getItem(STORAGE_KEY);
         if (saved) {
           const parsed = JSON.parse(saved);
-          if (parsed && parsed.__version === PLUGIN_VERSION) raw = parsed;
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) raw = parsed;
         }
       } catch (e) { raw = {}; }
       cache = normalize(raw);
+      // 存过配置才需要改标记；首次启动不额外写盘。
+      if (raw.__version && raw.__version !== PLUGIN_VERSION) flush();
     }
     return cache;
   }
