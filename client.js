@@ -767,24 +767,37 @@
   }
 
   function SearchTab() {
-    /* 以「组合包」为单位展示（与官方插件页同一数据源），子插件折叠在各自组合包下。 */
     const [data, setData] = React.useState(null);
     const [query, setQuery] = React.useState("");
     const [note, setNote] = React.useState("");
     const [open, setOpen] = React.useState({});
+    const [busy, setBusy] = React.useState("");
+    const [arm, setArm] = React.useState("");
+    const [message, setMessage] = React.useState("");
 
-    React.useEffect(() => {
-      let alive = true;
-      let pm = null;
-      try { if (pluginCtx && typeof pluginCtx.get === "function") pm = pluginCtx.get("remote.pluginManager"); } catch (e) { pm = null; }
-      if (!pm || typeof pm.listBundles !== "function" || typeof pm.listPlugins !== "function") { setNote("unavailable"); return () => { alive = false; }; }
-      Promise.all([pm.listBundles({}), pm.listPlugins()]).then(([b, p]) => {
-        if (!alive) return;
-        if (b && b.ok && p && p.ok && Array.isArray(b.value)) setData({ bundles: b.value, plugins: Array.isArray(p.value) ? p.value : [] });
+    const pm = () => { try { return pluginCtx && typeof pluginCtx.get === "function" ? pluginCtx.get("remote.pluginManager") : null; } catch (e) { return null; } };
+
+    const load = () => {
+      const svc = pm();
+      if (!svc || typeof svc.listBundles !== "function") { setNote("unavailable"); return; }
+      Promise.all([svc.listBundles({}), svc.listPlugins()]).then(([b, p]) => {
+        if (b && b.ok && p && p.ok && Array.isArray(b.value)) { setData({ bundles: b.value, plugins: Array.isArray(p.value) ? p.value : [] }); setNote(""); }
         else setNote("读取失败");
-      }, (err) => { if (alive) setNote(String(err && err.message ? err.message : err)); });
-      return () => { alive = false; };
-    }, []);
+      }, (err) => setNote(String(err && err.message ? err.message : err)));
+    };
+    React.useEffect(() => { load(); }, []);
+
+    const act = (key, fn) => {
+      setBusy(key); setMessage("");
+      Promise.resolve(fn()).then((res) => {
+        setBusy("");
+        if (res && res.ok) {
+          const app = res.value && res.value.application;
+          setMessage(app === "restart-required" ? "已保存，重启宿主后生效" : app === "applied" ? "已生效" : app ? String(app) : "已完成");
+          load();
+        } else setMessage("操作失败：" + ((res && res.error && (res.error.message || res.error.code)) || "未知错误"));
+      }, (err) => { setBusy(""); setMessage("操作失败：" + String(err && err.message ? err.message : err)); });
+    };
 
     const bundles = data ? data.bundles : null;
     const byEntry = {};
@@ -802,6 +815,7 @@
     }
     const list = bundles ? (needle ? bundles.filter((b) => bundleText(b).indexOf(needle) >= 0) : bundles) : [];
     const bundleTitle = (b) => localizedText((b.meta || {}).title) || b.name || "未命名";
+    const svc = pm();
 
     return h("div", { style: S.page },
       h("div", { style: S.groupTitle }, "插件搜索"),
@@ -813,6 +827,7 @@
         }),
         h("span", { style: S.value }, bundles ? (needle ? list.length + " / " + bundles.length : bundles.length) + " 个组合包" : "")
       ),
+      message ? h("div", { style: S.hint }, message) : null,
       note === "unavailable" ? h("div", { style: S.hint }, "这个宿主没有提供插件管理器接口，无法搜索。") : null,
       note && note !== "unavailable" ? h("div", { style: S.warn }, "读取插件清单失败：" + note) : null,
       !bundles && !note ? h("div", { style: S.hint }, "正在读取插件清单…") : null,
@@ -822,27 +837,47 @@
           const rows = b.rows || [];
           const isOpen = !!open[b.name];
           const desc = localizedText((b.meta || {}).description) || b.description || "";
+          const working = busy === b.name;
+          const arming = arm === b.name;
           return h("div", { key: b.name, style: S.rowCard },
             h("div", { style: { display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" } },
               h("span", { style: { fontSize: "13px", fontWeight: 600 } }, bundleTitle(b)),
               h("span", { style: S.badge }, b.enabled ? "已启用" : "未启用"),
               b.version ? h("span", { style: S.badge }, "v" + b.version) : null,
               h("code", { style: S.code }, b.name || ""),
-              rows.length ? h("button", {
-                type: "button", style: S.btn,
-                onClick: () => setOpen(Object.assign({}, open, { [b.name]: !isOpen }))
-              }, isOpen ? "收起 " + rows.length + " 个子插件" : rows.length + " 个子插件") : null
+              /* 操作区固定在每行最右侧，位置与顺序一致。 */
+              h("div", { style: { marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: "6px", flex: "0 0 auto" } },
+                rows.length ? h("button", {
+                  type: "button", style: S.btn,
+                  onClick: () => setOpen(Object.assign({}, open, { [b.name]: !isOpen }))
+                }, isOpen ? "收起 " + rows.length + " 个子插件" : rows.length + " 个子插件") : null,
+                h("button", {
+                  type: "button", style: S.btn, disabled: working || !svc,
+                  onClick: () => act(b.name, () => svc.setBundleEnabled(b.name, !b.enabled))
+                }, working ? "…" : (b.enabled ? "停用" : "启用")),
+                b.removable ? (arming
+                  ? h("button", { type: "button", style: S.btnOn, disabled: working, onClick: () => { setArm(""); act(b.name, () => svc.removeBundle(b.name)); } }, "确认卸载")
+                  : h("button", { type: "button", style: S.btn, disabled: working, onClick: () => setArm(b.name) }, "卸载")) : null,
+                arming ? h("button", { type: "button", style: S.btn, onClick: () => setArm("") }, "取消") : null
+              )
             ),
             desc ? h("div", { style: S.hint }, desc) : null,
             isOpen ? h("div", { style: { display: "flex", flexDirection: "column", gap: "4px", marginTop: "4px" } },
               rows.map((r) => {
                 const rm = r.meta || {};
                 const live = r.entryId ? byEntry[r.entryId] : null;
+                const on = live ? live.enabled : !!r.enabled;
                 return h("div", { key: r.rowId || r.moduleName || "row", style: { display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" } },
                   h("span", { style: { fontSize: "12px" } }, localizedText(rm.title) || r.moduleName || r.rowId || "未命名"),
-                  h("span", { style: S.badge }, (live ? live.enabled : r.enabled) ? "已启用" : "未启用"),
+                  h("span", { style: S.badge }, on ? "已启用" : "未启用"),
                   h("span", { style: S.badge }, String((live && live.fiberPhase) || "—")),
-                  h("code", { style: S.code }, r.moduleName || "")
+                  h("code", { style: S.code }, r.moduleName || ""),
+                  r.entryId ? h("div", { style: { marginLeft: "auto", flex: "0 0 auto" } },
+                    h("button", {
+                      type: "button", style: S.btn, disabled: busy === r.entryId,
+                      onClick: () => act(r.entryId, () => svc.setPluginEnabled(r.entryId, !on))
+                    }, busy === r.entryId ? "…" : (on ? "停用" : "启用"))
+                  ) : null
                 );
               })
             ) : null
