@@ -892,9 +892,11 @@
       !all && !note ? h("div", { style: S.hint }, "正在读取插件清单…") : null,
       all && list.length === 0 ? h("div", { style: S.hint }, needle ? "没有匹配的组合包或子插件。" : "插件清单为空。") : null,
       (function () {
-        const official = list.filter((b) => b.official === true);
-        const third = list.filter((b) => b.official !== true);
-        const groups = [{ label: "官方插件", items: official }, { label: "第三方插件", items: third }];
+        const groups = [
+          { label: "官方插件 · 可选", items: list.filter((b) => b.official === true) },
+          { label: "第三方插件 · 已启用", items: list.filter((b) => b.official !== true && b.enabled) },
+          { label: "第三方插件 · 未启用", items: list.filter((b) => b.official !== true && !b.enabled) }
+        ];
         return h("div", { style: { display: "flex", flexDirection: "column", gap: "16px" } },
           groups.map((g) => h("div", { key: g.label, style: { display: "flex", flexDirection: "column", gap: "6px" } },
             h("div", { style: { display: "flex", alignItems: "center", gap: "8px", margin: "6px 0 2px" } },
