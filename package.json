@@ -1,6 +1,6 @@
 {
   "name": "harness-deck",
-  "version": "1.4.2",
+  "version": "1.4.3",
   "description": "Harness 甲板：侧栏品牌位 + 版本胶囊与更新说明 + 插件页搜索页签，三合一",
   "keywords": [
     "harness-plugin",
@@ -34,7 +34,7 @@
     "LICENSE"
   ],
   "engines": {
-    "DSH": ">=0.2.2-rc.1 <0.3.0-rc.4 || >=0.2.3-0 <0.2.4"
+    "DSH": ">=0.2.2-rc.1 <0.4.0"
   },
   "dsh": {
     "client": {

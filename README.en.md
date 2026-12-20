@@ -1,8 +1,8 @@
 # Harness deck (`harness-deck`)
 
-One sidebar plugin with two jobs: replace the brand text next to the whale with your own text or image,
-and keep a version chip at the right edge of the brand row that opens this release's notes. The whale
-mark is left untouched and everything is reversible.
+Three small things in one plugin: replace the brand text next to the whale with your own text or image,
+keep a version chip at the right edge of the brand row that opens this release's notes, and add a
+**plugin search** tab to the Plugins page. The whale mark is left untouched and everything is reversible.
 
 ![icon](icon.svg)
 
@@ -18,10 +18,18 @@ mark is left untouched and everything is reversible.
 
 **Version entry**
 
-- A chip showing the tail of the running host version (for example `rc.4`).
+- A chip showing the running host version, full form by default (wrapped over two lines, e.g. `0.3.0` / `rc.4`); it can be switched to the tail only.
 - Click it to open the release notes: version, pre-release badge, date, bullet list and a link to GitHub.
 - No polling: a bounded retry on boot, then only the brand row itself and window focus are watched.
 - Notes are cached locally, so a restart with the same version makes no request.
+
+**Plugin search**
+
+- The `Plugins` page tab groups every bundle into official-but-optional, third-party enabled, and third-party disabled.
+- Type to filter by bundle name, sub-plugin module name or description.
+- Each row shows "N sub-plugins" and expands into the full list with per-plugin state.
+- Toggle bundles or single sub-plugins; uninstalling asks for confirmation.
+- The whole tab can be hidden from the settings section.
 
 ## Install
 
@@ -29,20 +37,38 @@ mark is left untouched and everything is reversible.
 2. Paste the repository URL: `https://github.com/glimmer-hey/harness-deck`
 3. Enable the plugin.
 
-A local directory path works too when developing.
+You can also `npm i harness-deck` or search for `harness-deck` in the plugin market. For local development
+point the profile at the source directory with a `file:` dependency — npm only carries the public release.
 
 ## Usage
 
-Open **Settings → Harness deck**: brand, image, font, layout, preview, version and plugin-search groups, with a **restore host default** button at the bottom.
+Open **Settings → Harness deck**: content, image, font, layout, preview, version and plugin-search groups,
+with a **restore host default** button at the bottom.
 
 ## Privacy
 
 The only network request is a public GitHub Releases lookup for the release notes. Brand text, images
 and the notes cache stay in this browser profile (localStorage).
 
+## Updating
+
+Public releases are published to npm by GitHub Actions with trusted publishing and a provenance
+attestation; update through the plugin manager. A local `file:` install just needs a page refresh after
+the source changes.
+
 ## Compatibility
 
-Requires DeepSeek Harness `0.2.2-rc.1` or newer; `0.2.0` and `0.2.1` have no `settings.section` slot.
+- Lower bound: `0.2.2-rc.1`. Releases `0.2.0` and `0.2.1` have no `settings.section` slot.
+- Upper bound: `< 0.4.0` (exclusive). Minor-version ceiling, so `0.3.x` release candidates stay usable; `0.4.0` needs a fresh check.
+- Verified baseline: `0.3.0-rc.4`, with the brand slot, version chip and plugin search all checked on a real host.
+
+`package.json`'s `engines` field is the source of truth.
+
+## Troubleshooting
+
+- Settings change but nothing happens in the UI: read `harness-deck.diag` in localStorage — the last 40 registration events and the raw error (event names and errors only, never your brand text or image).
+- `1.4.1` shipped without the brand component; upgrade to `1.4.2` or newer.
+- Since `1.4.1` the configuration survives version bumps, so text, images and switches are kept.
 
 ## Disclaimer
 
