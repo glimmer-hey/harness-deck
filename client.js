@@ -9,10 +9,11 @@
  */
 (() => {
   const PLUGIN_ID = "harness-deck";
-  const PLUGIN_VERSION = "1.4.1";
+  const PLUGIN_VERSION = "1.4.2";
   const STYLE_ID = PLUGIN_ID + "-style";
   const CHIP_ID = PLUGIN_ID + "-chip";
   const STORAGE_KEY = PLUGIN_ID + ".config";
+  const DIAG_KEY = PLUGIN_ID + ".diag";
   const NOTES_KEY = PLUGIN_ID + ".notes.v1";
   const REPO = "deepseek-ai/deepseek-harness";
   const VERSION_RE = /^v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/;
@@ -95,6 +96,19 @@
     const hasImage = !!(cfg.darkImg || cfg.lightImg);
     const hasText = cfg.text.trim() !== "";
     return { hasImage: hasImage, hasText: hasText, active: hasImage || hasText };
+  }
+
+  /**
+   * 诊断：把最近若干次注册事件写进 localStorage，供没有控制台时定位「设置不生效」。
+   * 只记事件名与关键值，不记品牌文字与图片本身。
+   */
+  function diag(event, extra) {
+    try {
+      const prev = JSON.parse(window.localStorage.getItem(DIAG_KEY) || "[]");
+      const list = Array.isArray(prev) ? prev : [];
+      list.push(Object.assign({ at: new Date().toISOString(), v: PLUGIN_VERSION, ev: event }, extra || {}));
+      window.localStorage.setItem(DIAG_KEY, JSON.stringify(list.slice(-40)));
+    } catch (e) {}
   }
 
   /** 品牌位整体：与鲸鱼的间距放在外层；宽度大于 0 时成为对齐用的区域。 */
@@ -477,6 +491,34 @@
         ? h("img", { src: props.src, alt: "", style: { maxHeight: "34px", maxWidth: "120px", objectFit: "contain" } })
         : h("span", { style: { fontSize: "11.5px", color: props.dark ? "#8a8a8a" : "#999" } }, "未设置")
     );
+  }
+
+  /**
+   * 品牌位：接管 `sidebar.brand.name` 的组件。
+   * 有图显示图（深浅两套，靠 CSS 切换），没图但有文字显示文字，两者都空返回 null。
+   * 1.4.0 合并两个插件时这个组件被漏掉，导致注册时报 `Brand is not defined`、设置写了不生效；
+   * tests/slots.test.mjs 会拦住同类遗漏。
+   */
+  function Brand() {
+    const [cfg, setCfg] = React.useState(getConfig());
+    React.useEffect(() => subscribe(() => setCfg(getConfig())), []);
+    ensureStyle();
+
+    const state = effective(cfg);
+    const wrap = wrapStyle(cfg);
+
+    if (state.hasImage) {
+      const lightSrc = cfg.lightImg || cfg.darkImg;
+      const darkSrc = cfg.darkImg || cfg.lightImg;
+      return h("span", { style: wrap },
+        h("img", { "data-br-img": "1", "data-br-tone": "light", src: lightSrc, alt: "", draggable: false, style: imgStyle(cfg) }),
+        h("img", { "data-br-img": "1", "data-br-tone": "dark", src: darkSrc, alt: "", draggable: false, style: imgStyle(cfg) })
+      );
+    }
+    if (state.hasText) {
+      return h("span", { style: wrap }, h("span", { "data-br-text": "1", style: textStyle(cfg) }, cfg.text));
+    }
+    return null;
   }
 
   function Settings() {
@@ -956,13 +998,18 @@
         if (typeof window === "undefined") return;
         ensureStyle();
         pluginCtx = ctx;
+        diag("apply", { hasSlots: !!(ctx && ctx.slots) });
 
         /* 品牌位：只有填了文字或图片才接管，留空完全等同于宿主默认。 */
+        let brandSync = null;
         ctx.slots.inject("sidebar.brand.name", () => {
+          diag("brand.inject");
           let dispose = null;
           let registered = false;
           const sync = () => {
-            const want = getConfig().brandEnabled && effective(getConfig()).active;
+            const cfg = getConfig();
+            const want = cfg.brandEnabled && effective(cfg).active;
+            diag("brand.sync", { want: want, registered: registered });
             if (want === registered) return;
             if (registered && dispose) { dispose(); dispose = null; }
             registered = want;
@@ -972,17 +1019,26 @@
                 { name: "sidebar.brand.name", id: PLUGIN_ID + ".brand", priority: -1 },
                 Brand
               );
+              diag("brand.register.ok");
             } catch (e) {
               registered = false;
+              diag("brand.register.error", { message: String((e && e.message) || e) });
               console.error("[harness-deck] register failed:", e);
             }
           };
+          brandSync = sync;
           sync();
           const off = subscribe(sync);
           return () => {
             off();
+            brandSync = null;
             if (dispose) dispose();
           };
+        });
+
+        /* 兜底：槽声明或组件渲染的时机不稳时，前几秒多次重试，避免一次失败就永久不接管。 */
+        [300, 800, 1500, 2500, 4000].forEach(function (ms) {
+          setTimeout(function () { if (brandSync) brandSync(); }, ms);
         });
 
         /* 设置面板：品牌设置与版本开关同屏。 */
