@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Harness deck",
-    "description": "Brand slot, version chip and plugin search in one plugin. Configure under Settings → Harness deck."
+    "description": "Brand slot, version chip and plugin search in one plugin. The chip shows release notes; when a newer release is not installed yet its notes come first, and the badge notes that updating happens in the host. Settings → Harness deck also carries a diagnostics group."
   }
 }

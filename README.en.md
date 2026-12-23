@@ -1,8 +1,11 @@
 # Harness deck (`harness-deck`)
 
 Three small things in one plugin: replace the brand text next to the whale with your own text or image,
-keep a version chip at the right edge of the brand row that opens this release's notes, and add a
-**plugin search** tab to the Plugins page. The whale mark is left untouched and everything is reversible.
+keep a version chip at the right edge of the brand row that opens release notes — **the newest release's
+notes come first when it is not installed yet**, with a badge saying the update itself happens in the host —
+and add a **plugin search** tab to the Plugins page (filter, sort, jump to details). Settings holds five
+groups: brand, typography, version, plugin search and diagnostics. The whale mark is left untouched and
+everything is reversible.
 
 ![icon](icon.svg)
 
@@ -22,6 +25,7 @@ keep a version chip at the right edge of the brand row that opens this release's
 - Click it to open the release notes: version, pre-release badge, date, bullet list and a link to GitHub.
 - No polling: a bounded retry on boot, then only the brand row itself and window focus are watched.
 - Notes are cached locally, so a restart with the same version makes no request.
+- Release notes follow the newest release: when a newer release exists but is not installed, the overlay shows **that** release's notes and flags the newer release on the title (like an app store); otherwise it shows the installed version's notes. The latest release is checked at most once per 6 hours, or immediately from the overlay's "Check now" button, which also shows when the last check ran. A plain "Updated by the host" badge marks that the update itself happens in the host: this plugin only scans and shows, never updates and never clicks host controls.
 
 **Plugin search**
 
@@ -29,6 +33,8 @@ keep a version chip at the right edge of the brand row that opens this release's
 - Type to filter by bundle name, sub-plugin module name or description.
 - Each row shows "N sub-plugins" and expands into the full list with per-plugin state.
 - Toggle bundles or single sub-plugins; uninstalling asks for confirmation.
+- Scope (all / enabled only) and order (name / state), plus `Esc` to clear the search box.
+- "Details" jumps to the host's plugin page, where install and update live.
 - The whole tab can be hidden from the settings section.
 
 ## Install
@@ -42,13 +48,23 @@ point the profile at the source directory with a `file:` dependency — npm only
 
 ## Usage
 
-Open **Settings → Harness deck**: content, image, font, layout, preview, version and plugin-search groups,
-with a **restore host default** button at the bottom.
+Open **Settings → Harness deck**: four groups plus diagnostics.
+
+| Group | Contains |
+|---|---|
+| Brand | brand slot on/off, text, light and dark artwork, image fit |
+| Typography | font family, weight, italic, height, width, alignment, gap, with a live preview |
+| Version | chip visibility, full or tail label, release notes, newer-release shortcut |
+| Plugin search | show or hide the search tab |
+| Diagnostics | plugin and host version, the last 10 diagnostic events, clear button |
+
+A **restore host default** button sits at the bottom.
 
 ## Privacy
 
-The only network request is a public GitHub Releases lookup for the release notes. Brand text, images
-and the notes cache stay in this browser profile (localStorage).
+The only network access is a read-only public GitHub Releases lookup, used for the release notes and the
+newer-version check: once per 6 hours at most, or right away when you press "Check now". Brand text,
+images and the caches stay in this browser profile (localStorage).
 
 ## Updating
 

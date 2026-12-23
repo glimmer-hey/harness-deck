@@ -71,6 +71,12 @@ test("坏 JSON 回默认，不抛错", () => {
   assert.equal(cfg.showVersion, true);
 });
 
+test("默认值：对齐居中、间距 0", () => {
+  const { cfg } = boot(undefined);
+  assert.equal(cfg.align, "center", "对齐默认应为中");
+  assert.equal(cfg.gap, 0, "间距默认应为 0");
+});
+
 test("非对象的 JSON（数组）被忽略", () => {
   const { cfg } = boot("[1,2,3]");
   assert.equal(cfg.text, "");

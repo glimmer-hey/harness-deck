@@ -9,7 +9,7 @@
  */
 (() => {
   const PLUGIN_ID = "harness-deck";
-  const PLUGIN_VERSION = "1.4.3";
+  const PLUGIN_VERSION = "2.0.0";
   const STYLE_ID = PLUGIN_ID + "-style";
   const CHIP_ID = PLUGIN_ID + "-chip";
   const STORAGE_KEY = PLUGIN_ID + ".config";
@@ -58,10 +58,10 @@
       darkImg: str(s.darkImg),
       lightImg: str(s.lightImg),
       imgFit: FITS.indexOf(fit) >= 0 ? fit : "contain",
-      align: ALIGNS.indexOf(align) >= 0 ? align : "left",
+      align: ALIGNS.indexOf(align) >= 0 ? align : "center",
       width: clamp(num(s.width, DEFAULT_WIDTH), 0, MAX_WIDTH),
       height: clamp(num(s.height, DEFAULT_HEIGHT), 12, MAX_HEIGHT),
-      gap: clamp(num(s.gap, 10), 0, 80),
+      gap: clamp(num(s.gap, 0), 0, 80),
       showVersion: s.showVersion !== false,
       chipFull: s.chipFull !== false,
       brandEnabled: s.brandEnabled !== false,
@@ -86,8 +86,8 @@
         }
       } catch (e) { raw = {}; }
       cache = normalize(raw);
-      // 存过配置才需要改标记；首次启动不额外写盘。
-      if (raw.__version && raw.__version !== PLUGIN_VERSION) flush();
+      // 存过配置才需要改标记；首次启动不额外写盘。迁移时不广播，避免渲染期触发订阅者。
+      if (raw.__version && raw.__version !== PLUGIN_VERSION) flush(true);
     }
     return cache;
   }
@@ -108,8 +108,20 @@
       const list = Array.isArray(prev) ? prev : [];
       list.push(Object.assign({ at: new Date().toISOString(), v: PLUGIN_VERSION, ev: event }, extra || {}));
       window.localStorage.setItem(DIAG_KEY, JSON.stringify(list.slice(-40)));
-    } catch (e) {}
+    } catch (e) { /* 诊断写不进去就放弃：记录诊断本身不能再抛错 */ }
   }
+
+  /** 读出诊断记录（最近的在后）；设置页的「诊断」用它，用户不必再去翻浏览器存储。 */
+  const readDiag = () => {
+    try {
+      const raw = window.localStorage.getItem(DIAG_KEY);
+      const list = raw ? JSON.parse(raw) : [];
+      return Array.isArray(list) ? list : [];
+    } catch (e) { return []; }
+  };
+  const clearDiag = () => {
+    try { window.localStorage.removeItem(DIAG_KEY); } catch (e) { /* ignore */ }
+  };
 
   /** 品牌位整体：与鲸鱼的间距放在外层；宽度大于 0 时成为对齐用的区域。 */
   function wrapStyle(cfg) {
@@ -148,17 +160,30 @@
   }
 
   function emit() {
-    listeners.forEach((fn) => { try { fn(); } catch (e) {} });
+    /* 单个订阅者抛错不能连累其它订阅者，这里按设计吞掉。 */
+    listeners.forEach((fn) => { try { fn(); } catch (e) { /* 有意静默 */ } });
   }
 
-  function flush() {
+  /** 最近一次写盘失败的原因；空串表示正常。设置页据此提示，避免「改了但不生效」的静默失败。 */
+  let writeError = "";
+  const writeFailed = () => writeError;
+
+  function flush(silent) {
     if (writeTimer !== null) { clearTimeout(writeTimer); writeTimer = null; }
+    let ok = true;
     try {
       window.localStorage.setItem(
         STORAGE_KEY,
         JSON.stringify(Object.assign({}, cache, { __version: PLUGIN_VERSION }))
       );
-    } catch (e) {}
+      writeError = "";
+    } catch (e) {
+      ok = false;
+      writeError = String((e && e.message) || e) || "浏览器存储写入失败";
+      diag("config.write.error", { message: writeError.slice(0, 120) });
+    }
+    if (!silent) emit();
+    return ok;
   }
 
   function update(patch) {
@@ -171,7 +196,15 @@
   function reset() {
     cache = normalize({});
     if (writeTimer !== null) { clearTimeout(writeTimer); writeTimer = null; }
-    try { window.localStorage.removeItem(STORAGE_KEY); } catch (e) {}
+    writeError = "";
+    try {
+      window.localStorage.removeItem(STORAGE_KEY);
+      window.localStorage.removeItem(DIAG_KEY);
+      window.localStorage.removeItem(NOTES_KEY);
+    } catch (e) {
+      writeError = "清除本机配置失败：" + String((e && e.message) || e);
+      diag("config.reset.error", { message: writeError.slice(0, 120) });
+    }
     emit();
   }
 
@@ -256,18 +289,111 @@
     const title = String(release.name || "").replace(/^v/, "");
     return name === version || name.endsWith("v" + version) || title === version;
   }
-  async function fetchNotes(version) {
+
+  /** 从 tag 或标题里取出纯版本号：真实 tag 形如 `<产品名>-v0.3.0-rc.4`。 */
+  const tagVersion = (text) => {
+    const m = /(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)\s*$/.exec(String(text || "").trim());
+    return m ? m[1] : "";
+  };
+  const parseVer = (v) => {
+    const parts = String(v || "").replace(/^v/, "").split("-");
+    return { nums: parts[0].split(".").map((n) => Number(n) || 0), pre: parts.slice(1).join("-") };
+  };
+  /** -1 / 0 / 1；预发布版小于同号正式版。 */
+  function compareVersions(a, b) {
+    const pa = parseVer(a);
+    const pb = parseVer(b);
+    for (let i = 0; i < 3; i += 1) {
+      const x = pa.nums[i] || 0;
+      const y = pb.nums[i] || 0;
+      if (x !== y) return x < y ? -1 : 1;
+    }
+    if (pa.pre === pb.pre) return 0;
+    if (pa.pre === "") return 1;
+    if (pb.pre === "") return -1;
+    return pa.pre < pb.pre ? -1 : 1;
+  }
+
+  /** 已知的最新发行版；供胶囊的「有新版本」提示使用。 */
+  let latestRelease = null;
+  function noteLatest(list) {
+    let best = null;
+    for (const rel of list) {
+      const v = tagVersion(rel && rel.tag_name) || tagVersion(rel && rel.name);
+      if (!v) continue;
+      if (!best || compareVersions(v, best.version) > 0) best = { version: v, url: rel.html_url || "" };
+    }
+    if (!best || (latestRelease && latestRelease.version === best.version)) return;
+    latestRelease = best;
+    try { ensureChip(); } catch (e) { /* ignore */ }
+  }
+  const updateAvailable = () => !!(latestRelease && runningVersion && compareVersions(latestRelease.version, runningVersion) > 0);
+
+  async function fetchReleases() {
     const res = await fetch("https://api.github.com/repos/" + REPO + "/releases?per_page=10", { headers: { accept: "application/vnd.github+json" } });
     if (!res.ok) throw new Error("HTTP " + res.status);
     const list = await res.json();
-    const rel = Array.isArray(list) ? list.find((item) => matchesRelease(item, version)) : null;
+    return Array.isArray(list) ? list : [];
+  }
+
+  async function fetchNotes(version) {
+    const list = await fetchReleases();
+    noteLatest(list);
+    if (latestRelease) writeUpdate({ checkedAt: Date.now(), latest: { version: latestRelease.version, url: latestRelease.url } });
+    const rel = list.find((item) => matchesRelease(item, version)) || null;
     return {
       version: version,
       text: rel ? toText(rel.body) : "",
       publishedAt: rel ? rel.published_at : "",
-      url: rel ? rel.html_url : "https://github.com/" + REPO + "/releases/tag/" + encodeURIComponent(version),
+      /* 兜底不再拼 tag：真实 tag 带产品名前缀，拼出来会 404，退回发行版列表页。 */
+      url: rel ? rel.html_url : "https://github.com/" + REPO + "/releases",
       fetchedAt: Date.now()
     };
+  }
+
+  /* ---------------- version: 最新版本检查 ---------------- */
+
+  const UPDATE_KEY = PLUGIN_ID + ".update.v1";
+  const UPDATE_TTL = 6 * 3600 * 1000;
+  const readUpdate = () => {
+    try {
+      const raw = window.localStorage.getItem(UPDATE_KEY);
+      const parsed = raw ? JSON.parse(raw) : null;
+      return parsed && typeof parsed === "object" ? parsed : null;
+    } catch (e) { return null; }
+  };
+  const writeUpdate = (value) => {
+    try { window.localStorage.setItem(UPDATE_KEY, JSON.stringify(value)); } catch (e) { /* ignore */ }
+  };
+  const scannedLabel = (at) => (at ? new Date(at).toLocaleString("zh-CN", { hour12: false }) : "从未");
+
+  /**
+   * 读缓存或联网检查最新版本；force 为真时忽略 TTL。
+   * 只看 TTL 内的缓存：过期才联网，窗口里点「检查更新」走强制。
+   */
+  async function checkLatest(force) {
+    const cached = readUpdate();
+    const fresh = !!(cached && cached.checkedAt && Date.now() - cached.checkedAt < UPDATE_TTL);
+    if (!force && fresh) {
+      if (cached.latest && cached.latest.version) {
+        latestRelease = cached.latest;
+        try { ensureChip(); } catch (e) { /* ignore */ }
+      }
+      return { ok: true, version: (cached.latest && cached.latest.version) || "", at: cached.checkedAt };
+    }
+    try {
+      const list = await fetchReleases();
+      noteLatest(list);
+      const at = Date.now();
+      const latest = latestRelease ? { version: latestRelease.version, url: latestRelease.url } : null;
+      writeUpdate({ checkedAt: at, latest: latest });
+      diag("update.check", { latest: latest ? latest.version : "" });
+      return { ok: true, version: latest ? latest.version : "", at: at };
+    } catch (e) {
+      const message = String((e && e.message) || e);
+      diag("update.error", { message: message.slice(0, 120) });
+      return { ok: false, error: message, at: (cached && cached.checkedAt) || 0 };
+    }
   }
 
   /* ---------------- version: overlay ---------------- */
@@ -275,6 +401,18 @@
   let overlay = null;
   const onKey = (event) => { if (event.key === "Escape") closeOverlay(); };
   const node = (tag, css, text) => { const el = document.createElement(tag); if (css) el.style.cssText = css; if (text !== undefined) el.textContent = text; return el; };
+  /**
+   * 统一的小徽标：形状与宿主一致，配色全部走宿主主题令牌（--dsw-alias-*），
+   * 不再硬编码蓝色，浅色与深色主题自动跟随。
+   * tone: "muted"（预发布/正式版、更新由宿主完成这类中性标记）| "accent"（有新版本这类需要一眼看到的标记）。
+   */
+  const pill = (text, tone) => {
+    const base = "display:inline-flex;align-items:center;height:18px;padding:0 7px;border-radius:999px;font-size:11px;line-height:1;white-space:nowrap;";
+    const style = tone === "accent"
+      ? "border:1px solid var(--dsw-alias-state-business-primary,#4f7cff);color:var(--dsw-alias-state-business-primary,#4f7cff);"
+      : "border:1px solid var(--dsw-alias-border-l2,#ffffff1f);color:var(--dsw-alias-label-secondary,#999);";
+    return node("span", base + style, text);
+  };
   function closeOverlay() {
     if (!overlay) return;
     const dying = overlay;
@@ -319,6 +457,10 @@
   }
   function openOverlay(version) {
     closeOverlay();
+    version = version || "";
+    /* 有未安装的新版就展示新版内容（像应用商店那样），否则展示当前安装版。 */
+    const showingLatest = updateAvailable() && latestRelease && latestRelease.version !== version;
+    const target = showingLatest ? latestRelease.version : version;
     const veil = node("div", "position:fixed;inset:0;background:rgba(0,0,0,.36);backdrop-filter:blur(3px);z-index:12000;display:flex;align-items:center;justify-content:center;padding:40px;opacity:0;transition:opacity .12s ease");
     veil.addEventListener("click", (event) => { if (event.target === veil) closeOverlay(); });
     const card = node("div", "width:min(760px,100%);max-height:76vh;display:flex;flex-direction:column;border-radius:16px;background:var(--surface-raised,#1c1d20);color:var(--text-primary,#eee);border:1px solid var(--border-subtle,#ffffff1a);box-shadow:0 32px 80px rgba(0,0,0,.5);font-size:14px;line-height:1.7");
@@ -326,8 +468,14 @@
     const head = node("div", "display:flex;align-items:flex-start;gap:12px;padding:24px 28px 12px");
     const titles = node("div", "flex:1 1 auto;min-width:0");
     const titleRow = node("div", "display:flex;align-items:center;gap:10px;flex-wrap:wrap");
-    titleRow.appendChild(node("div", "font-size:19px;font-weight:600", version ? "版本 " + version : "版本说明"));
-    if (version) titleRow.appendChild(node("span", "font-size:11px;line-height:18px;padding:0 7px;border-radius:999px;border:1px solid var(--border-subtle,#ffffff1f);opacity:.75", version.indexOf("-") >= 0 ? "预发布" : "正式版"));
+    titleRow.appendChild(node("div", "font-size:19px;font-weight:600", target ? "版本 " + target : "版本说明"));
+    if (target) titleRow.appendChild(pill(target.indexOf("-") >= 0 ? "预发布" : "正式版", "muted"));
+    /* 两个提示共用同一套 pill 样式：先「有新版本 X」，再「更新由宿主完成」。 */
+    if (showingLatest) titleRow.appendChild(pill("有新版本 " + target, "accent"));
+    if (showingLatest) {
+      /* 纯提示，不可点：本插件不负责更新，更新动作由宿主完成。 */
+      titleRow.appendChild(pill("更新由宿主完成", "muted"));
+    }
     titles.appendChild(titleRow);
     const meta = node("div", "margin-top:4px;font-size:12px;opacity:.6", "正在读取…");
     titles.appendChild(meta);
@@ -339,12 +487,42 @@
     card.appendChild(head);
     const body = node("div", "padding:4px 28px 8px;overflow:auto;flex:1 1 auto;font-size:13.5px");
     card.appendChild(body);
-    const foot = node("div", "display:flex;justify-content:flex-end;gap:8px;padding:12px 28px 18px;border-top:1px solid var(--border-subtle,#ffffff14)");
+    const foot = node("div", "display:flex;align-items:center;gap:10px;padding:12px 28px 18px;border-top:1px solid var(--border-subtle,#ffffff14)");
+    const cachedUpdate = readUpdate();
+    const scanLine = node("span", "flex:1 1 auto;font-size:12px;opacity:.62", "上次检查：" + scannedLabel(cachedUpdate && cachedUpdate.checkedAt));
+    const scanBtn = node("button", "height:28px;padding:0 10px;border-radius:7px;border:1px solid var(--border-subtle,#ffffff1f);background:transparent;color:inherit;font-size:12.5px;cursor:pointer;flex:0 0 auto", "检查更新");
+    /* 打开浮层与手动点「检查更新」共用这套状态文案，避免两处显示不一致。 */
+    const paintScan = (result) => {
+      if (!result) return;
+      let text = "上次检查：" + scannedLabel(result.at);
+      if (!result.ok) {
+        text += " · 检查失败：" + String(result.error).slice(0, 60);
+      } else if (updateAvailable()) {
+        text += " · 有新版本 " + latestRelease.version;
+      } else if (result.version) {
+        text += " · 已是最新（" + result.version + "）";
+      }
+      scanLine.textContent = text;
+    };
+    scanBtn.type = "button";
+    scanBtn.addEventListener("click", () => {
+      if (scanBtn.disabled) return;
+      scanBtn.disabled = true;
+      scanBtn.textContent = "检查中…";
+      scanLine.textContent = "正在检查最新版本…";
+      checkLatest(true).then((result) => {
+        if (overlay !== veil) return;
+        scanBtn.disabled = false;
+        scanBtn.textContent = "检查更新";
+        if (result.ok && updateAvailable() && latestRelease.version !== target) { openOverlay(version); return; }
+        paintScan(result);
+      });
+    });
     const ghost = node("button", "height:30px;padding:0 12px;border-radius:8px;border:1px solid transparent;background:transparent;color:inherit;font-size:13px;opacity:.8;cursor:pointer", "关闭");
     ghost.type = "button"; ghost.addEventListener("click", closeOverlay);
-    const primary = node("button", "height:30px;padding:0 14px;border-radius:8px;border:1px solid transparent;background:var(--accent,#4f7cff);color:#fff;font-size:13px;font-weight:500;cursor:pointer", "在浏览器打开");
+    const primary = node("button", "height:30px;padding:0 14px;border-radius:8px;border:1px solid transparent;background:var(--dsw-alias-state-business-primary,#4f7cff);color:#fff;font-size:13px;font-weight:500;cursor:pointer", "在浏览器打开");
     primary.type = "button";
-    foot.appendChild(ghost); foot.appendChild(primary);
+    foot.appendChild(scanLine); foot.appendChild(scanBtn); foot.appendChild(ghost); foot.appendChild(primary);
     card.appendChild(foot);
     veil.appendChild(card);
     document.body.appendChild(veil);
@@ -358,14 +536,20 @@
       renderBody(body, value.text);
       primary.onclick = () => { try { window.open(value.url, "_blank", "noopener"); } catch (e) { /* ignore */ } };
     };
-    if (cached && cached.version === version && cached.text) applyValue(cached, false);
+    if (cached && cached.version === target && cached.text) applyValue(cached, false);
     else { body.appendChild(node("div", "opacity:.6", "正在读取…")); }
-    if (!version) { meta.textContent = "未识别宿主版本"; return; }
-    fetchNotes(version).then((value) => {
+    if (!target) { meta.textContent = "未识别宿主版本"; return; }
+    /* 自动检查只刷新「上次检查」与最新版本状态；若扫描出新的未安装版，重开一次浮层换成新版内容。 */
+    checkLatest(false).then((result) => {
+      if (overlay !== veil) return;
+      if (result.ok && updateAvailable() && latestRelease.version !== target) { openOverlay(version); return; }
+      paintScan(result);
+    });
+    fetchNotes(target).then((value) => {
       writeNotes(value);
       if (overlay === veil) applyValue(value, true);
     }, (error) => {
-      if (!(cached && cached.version === version)) {
+      if (!(cached && cached.version === target)) {
         meta.textContent = "读取失败";
         body.textContent = "";
         body.appendChild(node("div", "opacity:.75", "读取更新说明失败：" + (error && error.message ? error.message : String(error))));
@@ -425,7 +609,8 @@
       chip.style.lineHeight = "";
       chip.textContent = getConfig().chipFull ? full : shortLabel(version);
     }
-    chip.title = version ? "当前版本 " + version + "：查看本版更新说明" : "查看版本更新说明";
+    /* 新版本提示由宿主在侧栏给出；胶囊只负责「看说明」，不再自己造提示。 */
+    chip.title = version ? "当前版本 " + version + "：查看更新说明" : "查看版本更新说明";
   }
   let observer = null;
   function ensureChip() {
@@ -524,6 +709,9 @@
   function Settings() {
     const [cfg, setCfg] = React.useState(getConfig());
     const [busy, setBusy] = React.useState("");
+    const [pickError, setPickError] = React.useState("");
+    const [diagOpen, setDiagOpen] = React.useState(false);
+    const [diagData, setDiagData] = React.useState("");
     React.useEffect(() => subscribe(() => setCfg(getConfig())), []);
 
     function pick(tone, file) {
@@ -548,13 +736,16 @@
               try { url = canvas.toDataURL("image/png"); } catch (e) { url = ""; }
             }
             if (url) update(tone === "dark" ? { darkImg: url } : { lightImg: url });
-          } catch (e) {}
+            else setPickError("图片处理失败，请换一张图片再试");
+          } catch (e) {
+            setPickError("图片处理失败：" + String((e && e.message) || e));
+          }
           setBusy("");
         };
-        im.onerror = function () { setBusy(""); };
+        im.onerror = function () { setBusy(""); setPickError("这张图片无法读取，请换一张"); };
         im.src = reader.result;
       };
-      reader.onerror = function () { setBusy(""); };
+      reader.onerror = function () { setBusy(""); setPickError("读取文件失败，请重试"); };
       reader.readAsDataURL(file);
     }
 
@@ -621,96 +812,58 @@
     }
 
     const state = effective(cfg);
+    const seg = (value, options, key) => h(Seg, { value: value, options: options, onChange: function (v) { var patch = {}; patch[key] = v; update(patch); } });
 
     return h("div", { style: S.page },
 
-      h("div", { style: S.groupTitle }, "内容"),
+      /* 写盘失败必须让人看见：否则界面改了、刷新又回去，看起来就是「功能坏了」。 */
+      writeFailed()
+        ? h("div", { style: S.warn }, "保存失败：" + writeFailed() + "。多半是浏览器存储已满，请清除一张图片或换更小的图后重试。")
+        : null,
+
+      h("div", { style: S.groupTitle }, "品牌"),
       h("div", { style: S.grid },
         h(Row, { label: "品牌位" }),
-        h(Seg, {
-          value: cfg.brandEnabled,
-          options: [
-            { value: true, label: "启用" },
-            { value: false, label: "停用" }
-          ],
-          onChange: function (v) { update({ brandEnabled: v }); }
-        }),
+        seg(cfg.brandEnabled, [{ value: true, label: "启用" }, { value: false, label: "停用" }], "brandEnabled"),
         h(Row, { label: "文字" }),
         h("div", { style: S.body },
           h("input", {
             type: "text", value: cfg.text, placeholder: "留空则使用宿主默认品牌",
-            style: S.input,
+            style: S.input, "aria-label": "品牌文字",
             onChange: function (e) { update({ text: e.target.value }); }
           })
         ),
-        state.hasImage ? h(Row, { label: "" }) : null,
-        state.hasImage
-          ? h("div", { style: S.warn }, "图片优先：这个位置的文字不会显示，清除图片后才会生效。")
-          : null
-      ),
-
-      h("div", { style: S.divider }),
-
-      h("div", { style: S.groupTitle }, "图片"),
-      h("div", { style: S.grid },
+        state.active ? null : h(Row, { label: "" }),
+        state.active ? null : h("div", { style: S.hint }, "图片优先于文字：两者都填只显示图片。"),
         h(Row, { label: "深色主题" }),
         imageRow("dark"),
         h(Row, { label: "浅色主题" }),
         imageRow("light"),
         h(Row, { label: "填充" }),
-        h(Seg, {
-          value: cfg.imgFit,
-          options: [
-            { value: "contain", label: "完整" },
-            { value: "fill", label: "拉伸" },
-            { value: "cover", label: "等比满铺" }
-          ],
-          onChange: function (v) { update({ imgFit: v }); }
-        })
+        seg(cfg.imgFit, [{ value: "contain", label: "完整" }, { value: "fill", label: "拉伸" }, { value: "cover", label: "等比满铺" }], "imgFit"),
+        state.active ? null : h(Row, { label: "" }),
+        state.active ? null : h("div", { style: S.hint }, "只填一张时两个主题共用；填充依赖宽度，宽度为自动时按高度等比缩放。")
       ),
-      h("div", { style: S.hint }, "图片优先于文字；只需一张时两个主题共用。填充依赖下方宽度：宽度为自动时按高度等比缩放。"),
 
       h("div", { style: S.divider }),
 
-      h("div", { style: S.groupTitle }, "字体"),
+      h("div", { style: S.groupTitle }, "排版"),
       h("div", { style: S.grid },
         h(Row, { label: "字体" }),
-        h(Seg, {
-          value: cfg.fontFamily,
-          options: [
-            { value: "host", label: "跟随宿主" },
-            { value: "sans", label: "无衬线" },
-            { value: "serif", label: "衬线" },
-            { value: "mono", label: "等宽" }
-          ],
-          onChange: function (v) { update({ fontFamily: v }); }
-        }),
+        seg(cfg.fontFamily, [{ value: "host", label: "跟随宿主" }, { value: "sans", label: "无衬线" }, { value: "serif", label: "衬线" }, { value: "mono", label: "等宽" }], "fontFamily"),
         h(Row, { label: "字重" }),
         h("div", { style: S.body },
-          h(Seg, {
-            value: cfg.fontWeight,
-            options: [
-              { value: 400, label: "常规" },
-              { value: 600, label: "半粗" },
-              { value: 700, label: "粗体" }
-            ],
-            onChange: function (v) { update({ fontWeight: v }); }
-          }),
+          seg(cfg.fontWeight, [{ value: 400, label: "常规" }, { value: 600, label: "半粗" }, { value: 700, label: "粗体" }], "fontWeight"),
           h("button", {
             type: "button", style: cfg.italic ? S.btnOn : S.btn,
             onClick: function () { update({ italic: !cfg.italic }); }
           }, "斜体")
-        )
-      ),
-
-      h("div", { style: S.divider }),
-
-      h("div", { style: S.groupTitle }, "布局"),
-      h("div", { style: S.grid },
+        ),
         h(Row, { label: "高度" }),
         h("div", { style: S.body },
           h("input", {
             type: "range", min: 12, max: MAX_HEIGHT, step: 1, value: cfg.height, style: S.slider,
+            "aria-label": "高度",
             onChange: function (e) { update({ height: Number(e.target.value) }); }
           }),
           h("span", { style: S.value }, cfg.height + " px")
@@ -719,86 +872,84 @@
         h("div", { style: S.body },
           h("input", {
             type: "range", min: 0, max: MAX_WIDTH, step: 4, value: cfg.width, style: S.slider,
+            "aria-label": "宽度",
             onChange: function (e) { update({ width: Number(e.target.value) }); }
           }),
           h("span", { style: S.value }, cfg.width > 0 ? cfg.width + " px" : "自动")
         ),
         h(Row, { label: "对齐" }),
-        h(Seg, {
-          value: cfg.align,
-          options: [
-            { value: "left", label: "左" },
-            { value: "center", label: "中" },
-            { value: "right", label: "右" }
-          ],
-          onChange: function (v) { update({ align: v }); }
-        }),
+        seg(cfg.align, [{ value: "left", label: "左" }, { value: "center", label: "中" }, { value: "right", label: "右" }], "align"),
         h(Row, { label: "间距" }),
         h("div", { style: S.body },
           h("input", {
             type: "range", min: 0, max: 80, step: 1, value: cfg.gap, style: S.slider,
+            "aria-label": "与鲸鱼的间距",
             onChange: function (e) { update({ gap: Number(e.target.value) }); }
           }),
           h("span", { style: S.value }, cfg.gap + " px")
         )
       ),
-      h("div", { style: S.hint }, "「宽度」是品牌位占用的横向区域，范围 0–200 px，默认 180 px；拉到最左（0）为自动，按内容收缩，此时对齐看不出差别。"),
-
-      h("div", { style: S.divider }),
-
-      h("div", { style: S.groupTitle }, "预览"),
+      h("div", { style: S.hint }, "「宽度」是品牌位占用的横向区域，0–200 px，默认 180 px；拉到 0 为自动、按内容收缩，此时对齐看不出差别。"),
       h("div", { style: S.preview }, previewPane(true), previewPane(false)),
       h("div", { style: S.hint }, state.active
-        ? "左为深色主题，右为浅色主题；改动立即生效。"
-        : "当前未填内容，界面使用宿主默认品牌；预览按宿主的字号与字重近似呈现，实际字形由宿主绘制。"),
+        ? "预览：左为深色主题、右为浅色主题，改动立即生效。"
+        : "当前未填内容，界面用宿主默认品牌；预览为近似呈现，实际字形由宿主绘制。"),
 
       h("div", { style: S.divider }),
 
       h("div", { style: S.groupTitle }, "版本"),
       h("div", { style: S.grid },
         h(Row, { label: "版本胶囊" }),
-        h(Seg, {
-          value: cfg.showVersion,
-          options: [
-            { value: true, label: "显示" },
-            { value: false, label: "隐藏" }
-          ],
-          onChange: function (v) { update({ showVersion: v }); }
-        }),
+        seg(cfg.showVersion, [{ value: true, label: "显示" }, { value: false, label: "隐藏" }], "showVersion"),
         h(Row, { label: "胶囊文字" }),
-        h(Seg, {
-          value: cfg.chipFull,
-          options: [
-            { value: true, label: "全称" },
-            { value: false, label: "尾段" }
-          ],
-          onChange: function (v) { update({ chipFull: v }); }
-        }),
+        seg(cfg.chipFull, [{ value: true, label: "全称" }, { value: false, label: "尾段" }], "chipFull"),
         h(Row, { label: "更新说明" }),
         h("div", { style: S.body },
           h("button", {
             type: "button", style: S.btn,
             onClick: function () { openOverlay(runningVersion); }
-          }, "查看本版说明")
+          }, "查看更新说明")
         )
       ),
-      h("div", { style: S.hint }, "胶囊默认显示宿主版本号全称（如 0.3.0-rc.4），也可切到尾段（如 rc.4）；点开是这一版的更新内容；正文来自 GitHub Releases（GitHub 发行页），读一次后缓存在本机，版本不变就不再联网。当前版本：" + (runningVersion || "未识别") + "。"),
+      h("div", { style: S.hint }, "胶囊默认显示宿主版本号全称（如 0.3.0-rc.4），可切到尾段（如 rc.4）。点开时：若有尚未安装的新版，先展示新版说明并标注「有新版本」与「更新由宿主完成」；否则展示当前版说明。说明来自 GitHub Releases，读一次后缓存在本机。当前版本：" + (runningVersion || "未识别") + "。"),
 
       h("div", { style: S.divider }),
 
       h("div", { style: S.groupTitle }, "插件搜索"),
       h("div", { style: S.grid },
         h(Row, { label: "搜索页签" }),
-        h(Seg, {
-          value: cfg.showSearchTab,
-          options: [
-            { value: true, label: "显示" },
-            { value: false, label: "隐藏" }
-          ],
-          onChange: function (v) { update({ showSearchTab: v }); }
-        })
+        seg(cfg.showSearchTab, [{ value: true, label: "显示" }, { value: false, label: "隐藏" }], "showSearchTab")
       ),
-      h("div", { style: S.hint }, "显示时「设置 → 插件」的页签栏多一个「插件搜索」页签：按名称、模块名或描述筛选组合包，行内可开关与卸载。"),
+      h("div", { style: S.hint }, "显示时「设置 → 插件」页签栏多一个「插件搜索」：筛选、按状态排序、查看子插件、启停与卸载，也可直接跳到插件详情页安装或更新。"),
+
+      h("div", { style: S.divider }),
+
+      h("div", { style: S.groupTitle }, "诊断"),
+      h("div", { style: S.grid },
+        h(Row, { label: "插件版本" }),
+        h("div", { style: S.body }, h("code", { style: S.code }, PLUGIN_VERSION)),
+        h(Row, { label: "宿主版本" }),
+        h("div", { style: S.body }, h("code", { style: S.code }, runningVersion || "未识别")),
+        h(Row, { label: "事件记录" }),
+        h("div", { style: S.body },
+          h("button", {
+            type: "button", style: S.btn,
+            onClick: function () {
+              var next = !diagOpen;
+              setDiagOpen(next);
+              if (next) setDiagData(JSON.stringify(readDiag().slice(-10), null, 1));
+            }
+          }, diagOpen ? "收起" : "查看最近事件"),
+          h("button", {
+            type: "button", style: S.btn,
+            onClick: function () { clearDiag(); setDiagData(""); setDiagOpen(false); }
+          }, "清空")
+        )
+      ),
+      diagOpen
+        ? h("pre", { style: Object.assign({}, S.code, { whiteSpace: "pre-wrap", maxHeight: "220px", overflow: "auto", margin: 0 }) }, diagData || "（暂无记录）")
+        : null,
+      h("div", { style: S.hint }, "诊断只记事件名、布尔值与错误信息，不记品牌文字与图片；「恢复宿主默认」会一并清掉。"),
 
       h("div", { style: S.footer },
         h("button", { type: "button", style: S.btn, onClick: reset }, "恢复宿主默认")
@@ -820,26 +971,11 @@
     return "";
   }
 
-  function pluginSearchText(entry) {
-    const meta = entry.meta || {};
-    return [entry.entryId || "", entry.moduleName || "", localizedText(meta.title), localizedText(meta.description)].join(" ").toLowerCase();
-  }
 
-  function inventoryService() {
-    try {
-      if (pluginCtx && typeof pluginCtx.get === "function") {
-        const svc = pluginCtx.get("remote.pluginInventory");
-        if (svc && typeof svc.list === "function") return svc;
-      }
-    } catch (e) { /* ignore */ }
-    try {
-      const r = pluginCtx && pluginCtx.remote;
-      if (r && r.pluginInventory && typeof r.pluginInventory.list === "function") return r.pluginInventory;
-    } catch (e) { /* ignore */ }
-    return null;
-  }
 
-  function SearchTab() {
+  function SearchTab(props) {
+    const pageProps = props || {};
+    const openPackage = typeof pageProps.openPackage === "function" ? pageProps.openPackage : null;
     const [data, setData] = React.useState(null);
     const [query, setQuery] = React.useState("");
     const [note, setNote] = React.useState("");
@@ -847,6 +983,8 @@
     const [busy, setBusy] = React.useState("");
     const [arm, setArm] = React.useState("");
     const [message, setMessage] = React.useState("");
+    const [scope, setScope] = React.useState("all");
+    const [order, setOrder] = React.useState("name");
 
     const pm = () => { try { return pluginCtx && typeof pluginCtx.get === "function" ? pluginCtx.get("remote.pluginManager") : null; } catch (e) { return null; } };
 
@@ -888,8 +1026,20 @@
     }
     /* 只看「已安装」和「官方可选」：listBundles 还带 9 个官方运行骨架（base、web-app…），不算插件。 */
     const all = bundles ? bundles.filter((b) => b.installed || b.official) : null;
-    const list = all ? (needle ? all.filter((b) => bundleText(b).indexOf(needle) >= 0) : all) : [];
     const bundleTitle = (b) => localizedText((b.meta || {}).title) || b.name || "未命名";
+    /* 依次套用：关键词 → 范围（全部 / 仅已启用）→ 排序（名称 / 状态）。 */
+    const list = all ? all
+      .filter((b) => (needle ? bundleText(b).indexOf(needle) >= 0 : true))
+      .filter((b) => (scope === "enabled" ? !!b.enabled : true))
+      .sort((a, b) => {
+        if (order === "state") {
+          const da = a.enabled ? 0 : 1;
+          const db = b.enabled ? 0 : 1;
+          if (da !== db) return da - db;
+        }
+        return bundleTitle(a).localeCompare(bundleTitle(b), "zh-Hans-CN");
+      })
+      : [];
     const svc = pm();
 
     const switchButton = (on, disabled, onClick, tip) => h("button", {
@@ -918,6 +1068,10 @@
           h("span", { style: S.badge }, b.enabled ? "已启用" : "未启用"),
           b.version ? h("span", { style: S.badge }, "v" + b.version) : null,
           h("div", { style: { marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: "6px", flex: "0 0 auto" } },
+            openPackage ? h("button", {
+              type: "button", style: S.btn, title: "在插件详情页打开（安装、更新、配置都在那边）",
+              onClick: function () { try { openPackage(b.name); } catch (e) { setMessage("打开详情失败：" + String(e && e.message ? e.message : e)); } }
+            }, b.installed ? "详情" : "去安装") : null,
             rows.length ? h("button", {
               type: "button", style: S.btn,
               onClick: () => setOpen(Object.assign({}, open, { [b.name]: !isOpen }))
@@ -953,11 +1107,29 @@
       h("div", { style: S.groupTitle }, "插件搜索"),
       h("div", { style: S.body },
         h("input", {
-          type: "search", value: query, placeholder: "按名称、模块名或描述筛选已安装插件…",
+          type: "search", value: query, placeholder: "按名称、模块名或描述筛选…",
           style: Object.assign({}, S.input, { maxWidth: "480px" }),
-          onChange: (e) => setQuery(e.target.value)
+          onChange: (e) => setQuery(e.target.value),
+          onKeyDown: (e) => { if (e.key === "Escape") setQuery(""); },
+          "aria-label": "按名称、模块名或描述筛选插件"
         }),
-        h("span", { style: S.value }, all ? (needle ? list.length + " / " + all.length : all.length) + " 个组合包" : "")
+        h(Seg, {
+          value: scope,
+          options: [
+            { value: "all", label: "全部" },
+            { value: "enabled", label: "仅已启用" }
+          ],
+          onChange: (v) => setScope(v)
+        }),
+        h(Seg, {
+          value: order,
+          options: [
+            { value: "name", label: "按名称" },
+            { value: "state", label: "按状态" }
+          ],
+          onChange: (v) => setOrder(v)
+        }),
+        h("span", { style: S.value }, all ? list.length + " / " + all.length + " 个组合包" : "")
       ),
       message ? h("div", { style: S.hint }, message) : null,
       note === "unavailable" ? h("div", { style: S.hint }, "这个宿主没有提供插件管理器接口，无法搜索。") : null,
@@ -1036,9 +1208,9 @@
           };
         });
 
-        /* 兜底：槽声明或组件渲染的时机不稳时，前几秒多次重试，避免一次失败就永久不接管。 */
-        [300, 800, 1500, 2500, 4000].forEach(function (ms) {
-          setTimeout(function () { if (brandSync) brandSync(); }, ms);
+        /* 兜底：槽声明或组件渲染的时机不稳时，前几秒多次重试；id 收着，卸载时一并清掉，避免残留定时器。 */
+        const brandTimers = [300, 800, 1500, 2500, 4000].map(function (ms) {
+          return setTimeout(function () { if (brandSync) brandSync(); }, ms);
         });
 
         /* 设置面板：品牌设置与版本开关同屏。 */
@@ -1090,10 +1262,13 @@
         if (runningVersion && (!cached || cached.version !== runningVersion)) {
           setTimeout(() => { fetchNotes(runningVersion).then(writeNotes, () => {}); }, 1200);
         }
+        /* 新版本提示独立于说明缓存：按 6 小时 TTL 检查一次，否则命中缓存时永远发现不了新版。 */
+        setTimeout(() => { checkLatest(false); }, 2400);
 
         if (typeof ctx.effect === "function") {
           ctx.effect(() => () => {
             timers.forEach(clearTimeout);
+            brandTimers.forEach(clearTimeout);
             window.removeEventListener("focus", revive);
             offConfig();
             if (observer) { observer.disconnect(); observer = null; }
