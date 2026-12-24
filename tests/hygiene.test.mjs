@@ -132,7 +132,9 @@ test("正文排版：隐藏语言切换行、长链接压成可点入口", () =>
 
 test("关闭入口只有一处；底部条内容垂直居中", () => {
   assert.ok(!/node\("button"[^)]*"关闭"\)/.test(src), "底部不应再有「关闭」按钮，只保留右上角 ×");
-  assert.ok(/padding:12px 28px;border-top/.test(src), "底部条上下内边距应相等，内容才垂直居中");
+  assert.ok(/padding:12px 28px;flex-wrap:nowrap/.test(src), "底部条上下内边距应相等，内容才垂直居中");
+  assert.ok(!/padding:12px 28px;border-top/.test(src), "底栏不再自画通栏线，改用内缩内线");
+  assert.ok(/footRule = node\("div", "flex:0 0 auto;height:1px;background:var\(--border-subtle,#ffffff14\);margin:0 28px"\)/.test(src), "内线与正文标题线同缩进（28px）、同色");
   assert.ok(!/padding:12px 28px 18px/.test(src), "不得再用上下不等的内边距");
 });
 
@@ -160,6 +162,13 @@ test("主题令牌的回退值唯一，卡片裁切圆角", () => {
   const fallbacks = new Set((src.match(/--border-subtle,#[0-9a-f]{6}/g) || []).map((m) => m.split(",")[1]));
   assert.equal(fallbacks.size, 1, `同一令牌出现多种回退值：${[...fallbacks].join(" / ")}`);
   assert.ok(/height:53vh;max-height:53vh;display:flex;flex-direction:column;overflow:hidden;border-radius:16px/.test(src), "卡片应裁切，避免分隔线顶到圆角");
+});
+
+test("正文滚动条被隐藏，卡片内所有线宽度一致", () => {
+  assert.ok(/body\.id = PLUGIN_ID \+ "-notes"/.test(src), "正文滚动区需要可定位的 id");
+  assert.ok(/-notes\{scrollbar-width:none/.test(src), "应隐藏 Firefox 滚动条");
+  assert.ok(/-notes::-webkit-scrollbar\{width:0;height:0;\}/.test(src), "应隐藏 WebKit 滚动条");
+  assert.ok(/padding:4px 28px 8px/.test(src) && /margin:0 28px/.test(src), "正文内边距与底栏内线缩进必须同为 28px");
 });
 
 test("没有完全静默的 catch：要么说明理由，要么给出可见反馈", () => {

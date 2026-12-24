@@ -21,7 +21,7 @@
  */
 (() => {
   const PLUGIN_ID = "harness-deck";
-  const PLUGIN_VERSION = "2.1.2";
+  const PLUGIN_VERSION = "2.1.3";
   const STYLE_ID = PLUGIN_ID + "-style";
   const CHIP_ID = PLUGIN_ID + "-chip";
   const STORAGE_KEY = PLUGIN_ID + ".config";
@@ -234,7 +234,9 @@
     "[data-br-img][data-br-tone=dark]{display:none !important;}",
     "body[data-ds-dark-theme] [data-br-img][data-br-tone=dark]{display:block !important;}",
     "body[data-ds-dark-theme] [data-br-img][data-br-tone=light]{display:none !important;}",
-    "[data-br-text]{height:var(--br-h,24px);line-height:var(--br-h,24px);font-size:calc(var(--br-h,24px) * .78);letter-spacing:.02em;white-space:nowrap;color:var(--dsw-alias-label-primary);display:inline-block;}"
+    "[data-br-text]{height:var(--br-h,24px);line-height:var(--br-h,24px);font-size:calc(var(--br-h,24px) * .78);letter-spacing:.02em;white-space:nowrap;color:var(--dsw-alias-label-primary);display:inline-block;}",
+    "#" + PLUGIN_ID + "-notes{scrollbar-width:none;-ms-overflow-style:none;}",
+    "#" + PLUGIN_ID + "-notes::-webkit-scrollbar{width:0;height:0;}"
   ].join("\n");
 
   function ensureStyle() {
@@ -597,16 +599,22 @@
     head.appendChild(close);
     card.appendChild(head);
 
-    const body = node("div", "padding:4px 28px 8px;overflow:auto;flex:1 1 auto;font-size:13.5px");
+    /* 隐藏滚动条：滚动条一旦出现会把内容区挤窄，导致正文里的分隔线比底栏那条短一截——
+       这正是「同样两条线宽度会变」的根因。滚轮/触控板照常滚动。 */
+    const body = node("div", "padding:4px 28px 8px;overflow:auto;overscroll-behavior:contain;flex:1 1 auto;font-size:13.5px");
+    body.id = PLUGIN_ID + "-notes";
     card.appendChild(body);
 
-    const foot = node("div", "display:flex;align-items:center;gap:10px;padding:12px 28px;border-top:1px solid var(--border-subtle,#ffffff14);flex-wrap:nowrap;overflow:hidden");
+    /* 底栏不再自己画通栏线：改用一条与正文标题线同缩进（28px）的内线，卡片内所有线都是一套语言。 */
+    const foot = node("div", "display:flex;align-items:center;gap:10px;padding:12px 28px;flex-wrap:nowrap;overflow:hidden");
     const cachedUpdate = readUpdate();
     const scanLine = node("span", "flex:1 1 auto;min-width:0;font-size:12px;opacity:.62;white-space:nowrap;overflow:hidden;text-overflow:ellipsis", "上次检查：" + scannedLabel(cachedUpdate && cachedUpdate.checkedAt));
     const scanBtn = node("button", "height:28px;padding:0 12px;border-radius:7px;border:1px solid var(--dsw-alias-border-l2,#ffffff1f);background:transparent;color:inherit;font-size:12.5px;cursor:pointer;flex:0 0 auto;white-space:nowrap", "检查更新");
     const primary = node("button", "height:28px;padding:0 12px;border-radius:7px;border:1px solid var(--dsw-alias-state-business-primary,#4f7cff);background:var(--dsw-alias-state-business-primary,#4f7cff);color:#fff;font-size:12.5px;font-weight:500;cursor:pointer;flex:0 0 auto;white-space:nowrap", "在浏览器打开");
     primary.type = "button";
     foot.appendChild(scanLine); foot.appendChild(scanBtn); foot.appendChild(primary);
+    const footRule = node("div", "flex:0 0 auto;height:1px;background:var(--border-subtle,#ffffff14);margin:0 28px");
+    card.appendChild(footRule);
     card.appendChild(foot);
 
     veil.appendChild(card);
