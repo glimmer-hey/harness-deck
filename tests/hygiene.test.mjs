@@ -98,17 +98,24 @@ test("打开浮层不会连发两次 releases 请求", () => {
 });
 
 test("浮层高度只由 CSS 决定，不随内容量变化", () => {
-  assert.ok(/height:76vh;max-height:76vh/.test(src), "卡片应固定 76vh");
+  assert.ok(/height:53vh;max-height:53vh/.test(src), "卡片应固定 53vh（原 76vh 减 30%）");
   assert.ok(!/card\.style\.height/.test(src), "不得再写内联高度——内联值会盖掉 CSS，导致两次打开高度不一致");
   assert.ok(!/lastCardHeight/.test(src), "不应记住上次的像素高度");
   assert.ok(!/measureNatural|settleHeight/.test(src), "不应再测量或结算内容高度");
   assert.ok(!/transition:height/.test(src), "高度恒定后不需要高度过渡");
 });
 
-test("发布说明只保留中文段，语言切换行被跳过", () => {
-  assert.ok(/@@CUT@@/.test(src), "应在英文段标题处截断");
-  assert.ok(/id="en-/.test(src), "应按 en- 前缀识别英文段");
+test("发布说明拆成中英两段，语言切换行被跳过", () => {
+  assert.ok(/const splitRelease = \(body\) =>/.test(src), "应把正文拆成中英两段");
+  assert.ok(/id="en-/.test(src), "应按 en- 前缀定位英文段");
   assert.ok(/\(中文\|简体中文\|English\|EN\)/.test(src), "应跳过纯文本的语言切换行");
+  assert.ok(/notesLang/.test(src), "语言选择应记在配置里");
+});
+
+test("切换版本不重建外壳、正文不清空", () => {
+  assert.ok(/if \(!overlayUi\) overlayUi = buildOverlayShell\(\)/.test(src), "外壳只在缺失时创建一次");
+  assert.ok(/ui\.body\.style\.opacity = "0\.55"/.test(src), "切换时保留旧正文并降不透明度，避免闪空");
+  assert.ok(!/openOverlay\(version, exact\) \{\s*closeOverlay\(\)/.test(src), "切换不应先关掉旧浮层");
 });
 
 test("档位只剩 muted 与 link，已死的 accent/plain 分支被删掉", () => {
@@ -147,6 +154,12 @@ test("扫描状态文案只有一处实现，打开与手动检查口径一致",
   assert.ok(/ui\.paintScan = \(result\)/.test(src), "状态文案应集中在一个函数里");
   const calls = (src.match(/paintScan\(result\)/g) || []).length;
   assert.ok(calls >= 2, `打开与手动检查都应调用 paintScan（实际 ${calls} 处）`);
+});
+
+test("主题令牌的回退值唯一，卡片裁切圆角", () => {
+  const fallbacks = new Set((src.match(/--border-subtle,#[0-9a-f]{6}/g) || []).map((m) => m.split(",")[1]));
+  assert.equal(fallbacks.size, 1, `同一令牌出现多种回退值：${[...fallbacks].join(" / ")}`);
+  assert.ok(/height:53vh;max-height:53vh;display:flex;flex-direction:column;overflow:hidden;border-radius:16px/.test(src), "卡片应裁切，避免分隔线顶到圆角");
 });
 
 test("没有完全静默的 catch：要么说明理由，要么给出可见反馈", () => {

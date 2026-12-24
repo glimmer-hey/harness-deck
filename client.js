@@ -21,13 +21,13 @@
  */
 (() => {
   const PLUGIN_ID = "harness-deck";
-  const PLUGIN_VERSION = "2.1.1";
+  const PLUGIN_VERSION = "2.1.2";
   const STYLE_ID = PLUGIN_ID + "-style";
   const CHIP_ID = PLUGIN_ID + "-chip";
   const STORAGE_KEY = PLUGIN_ID + ".config";
   const DIAG_KEY = PLUGIN_ID + ".diag";
   /* v2：正文处理规则变了（截断英文段、跳过语言行），旧缓存里是处理过的文本，必须作废。 */
-  const NOTES_KEY = PLUGIN_ID + ".notes.v2";
+  const NOTES_KEY = PLUGIN_ID + ".notes.v3";
   const REPO = "deepseek-ai/deepseek-harness";
   const VERSION_RE = /^v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/;
   const MAX_WIDTH = 200;
@@ -78,7 +78,8 @@
       showVersion: s.showVersion !== false,
       chipFull: s.chipFull !== false,
       brandEnabled: s.brandEnabled !== false,
-      showSearchTab: s.showSearchTab !== false
+      showSearchTab: s.showSearchTab !== false,
+      notesLang: s.notesLang === "en" ? "en" : "zh"
     };
   }
 
@@ -292,15 +293,27 @@
 
   /* ---------------- version: release notes ---------------- */
 
-  const toText = (body) => {
-    if (typeof body !== "string") return "";
-    /* 发布说明常为中英双段：遇到英文段标题（id 以 en- 开头）就截断，只保留中文段。 */
-    let text = body.replace(/<h3[^>]*id="en-[^"]*"[^>]*>/gi, "\n@@CUT@@");
-    const cut = text.indexOf("@@CUT@@");
-    if (cut >= 0) text = text.slice(0, cut);
-    return text
-      .replace(/<h3[^>]*>/gi, "\n## ").replace(/<\/h3>/gi, "\n").replace(/<[^>]+>/g, "")
-      .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/`/g, "").replace(/\n{3,}/g, "\n\n").trim();
+  /** 把一段 HTML 正文洗成纯文本（`## ` 标题 + `- ` 列表 + 段落）。 */
+  const cleanBody = (raw) => String(raw || "")
+    .replace(/<h3[^>]*>/gi, "\n## ").replace(/<\/h3>/gi, "\n").replace(/<[^>]+>/g, "")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/`/g, "").replace(/\n{3,}/g, "\n\n").trim();
+
+  /**
+   * 发布说明常是中英双段（英文段标题 id 以 en- 开头），拆开分别提供给界面切换：
+   * 返回 { zh, en }；只存在一段时，另一段为空。
+   */
+  const splitRelease = (body) => {
+    if (typeof body !== "string") return { zh: "", en: "" };
+    const marker = /<h3[^>]*id="en-[^"]*"[^>]*>/i;
+    const hit = marker.exec(body);
+    if (!hit) {
+      const only = cleanBody(body);
+      /* 没有英文段标题时，按是否含中文判断这段属于哪种语言。 */
+      return /[\u4e00-\u9fff]/.test(only) ? { zh: only, en: "" } : { zh: "", en: only };
+    }
+    const zh = cleanBody(body.slice(0, hit.index));
+    const en = cleanBody(body.slice(hit.index));
+    return { zh: zh, en: en };
   };
   function matchesRelease(release, version) {
     if (!release) return false;
@@ -391,7 +404,7 @@
     const rel = list.find((item) => matchesRelease(item, version)) || null;
     return {
       version: version,
-      text: rel ? toText(rel.body) : "",
+      texts: rel ? splitRelease(rel.body) : { zh: "", en: "" },
       publishedAt: rel ? rel.published_at : "",
       /* 兜底不再拼 tag：真实 tag 带产品名前缀，拼出来会 404，退回发行版列表页。 */
       url: rel ? rel.html_url : "https://github.com/" + REPO + "/releases",
@@ -495,7 +508,7 @@
     const wrap = node("div", "flex:1 1 auto");
     String(text).split(/`([^`]+)`/).forEach((part, index) => {
       if (part === "") return;
-      if (index % 2 === 1) wrap.appendChild(node("code", "font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;padding:1px 5px;border-radius:5px;background:var(--border-subtle,#ffffff12)", part));
+      if (index % 2 === 1) wrap.appendChild(node("code", "font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;padding:1px 5px;border-radius:5px;background:var(--border-subtle,#ffffff14)", part));
       else wrap.appendChild(document.createTextNode(part));
     });
     return wrap;
@@ -561,7 +574,7 @@
     try { overlayPriorFocus = document.activeElement; } catch (e) { overlayPriorFocus = null; }
     veil.addEventListener("click", (event) => { if (event.target === veil) closeOverlay(); });
 
-    const card = node("div", "width:min(760px,100%);height:76vh;max-height:76vh;display:flex;flex-direction:column;border-radius:16px;background:var(--surface-raised,#1c1d20);color:var(--text-primary,#eee);border:1px solid var(--border-subtle,#ffffff1a);box-shadow:0 32px 80px rgba(0,0,0,.5);font-size:14px;line-height:1.7");
+    const card = node("div", "width:min(760px,100%);height:53vh;max-height:53vh;display:flex;flex-direction:column;overflow:hidden;border-radius:16px;background:var(--surface-raised,#1c1d20);color:var(--text-primary,#eee);border:1px solid var(--border-subtle,#ffffff14);box-shadow:0 32px 80px rgba(0,0,0,.5);font-size:14px;line-height:1.7");
     card.addEventListener("click", (event) => event.stopPropagation());
 
     const head = node("div", "display:flex;align-items:flex-start;gap:12px;padding:24px 28px 12px");
@@ -573,6 +586,9 @@
     /* 切换入口固定在 meta 之后；没有内容时整行隐藏，不留空白。 */
     const actionRow = node("div", "margin-top:6px;display:none;align-items:center;gap:8px;flex-wrap:wrap");
     titles.appendChild(actionRow);
+    /* 发布说明有中英两段时，这里出现「中 / EN」切换；只有一段时整行隐藏。 */
+    const langRow = node("div", "margin-top:6px;display:none;align-items:center;gap:6px");
+    titles.appendChild(langRow);
     head.appendChild(titles);
 
     const close = node("button", "width:26px;height:26px;flex:0 0 auto;border-radius:8px;border:1px solid transparent;background:transparent;color:inherit;opacity:.55;cursor:pointer;font-size:16px;line-height:1", "×");
@@ -606,6 +622,7 @@
       body,
       titleRow,
       actionRow,
+      langRow,
       meta,
       scanLine,
       scanBtn,
@@ -689,22 +706,58 @@
     const uninstalled = !!(target && runningVersion && target !== runningVersion);
     const metaSuffix = uninstalled ? " · 未安装，更新需在宿主完成" : "";
     ui.meta.textContent = "正在读取…";
-    ui.body.textContent = "";
+    /* 切换版本时不先清空正文：保留旧内容并降不透明度，新内容到了再替换，避免闪一下空白。 */
+    ui.body.style.opacity = "0.55";
 
-    const cached = readNotes();
+    let texts = null;
+    const pickText = () => {
+      const want = getConfig().notesLang === "en" ? "en" : "zh";
+      if (texts && texts[want]) return { lang: want, text: texts[want] };
+      const other = want === "zh" ? "en" : "zh";
+      if (texts && texts[other]) return { lang: other, text: texts[other] };
+      return { lang: want, text: "" };
+    };
+    const paintLang = () => {
+      ui.langRow.textContent = "";
+      const both = !!(texts && texts.zh && texts.en);
+      ui.langRow.style.display = both ? "flex" : "none";
+      if (!both) return;
+      const cur = pickText().lang;
+      [["zh", "中文"], ["en", "EN"]].forEach((pair) => {
+        const key = pair[0];
+        const on = cur === key;
+        const btn = node("button", "height:22px;padding:0 8px;border-radius:6px;font-size:11.5px;cursor:pointer;background:transparent;border:1px solid " +
+          (on ? "var(--dsw-alias-state-business-primary,#4f7cff)" : "var(--dsw-alias-border-l2,#ffffff1f)") + ";color:" +
+          (on ? "var(--dsw-alias-state-business-primary,#4f7cff)" : "inherit"), pair[1]);
+        btn.type = "button";
+        btn.setAttribute("aria-pressed", on ? "true" : "false");
+        btn.addEventListener("click", () => { update({ notesLang: key }); paintBody(); });
+        ui.langRow.appendChild(btn);
+      });
+    };
+    const paintBody = () => {
+      ui.body.textContent = "";
+      renderBody(ui.body, pickText().text);
+      ui.body.style.opacity = "1";
+      paintLang();
+    };
     const applyValue = (value, fresh) => {
       if (token !== ui.renderToken) return;
+      texts = value.texts || { zh: "", en: "" };
       ui.meta.textContent = (fresh ? "来自 GitHub 的发布说明" : "本地缓存") + (value.publishedAt ? " · " + new Date(value.publishedAt).toLocaleDateString("zh-CN") : "") + metaSuffix;
-      ui.body.textContent = "";
-      renderBody(ui.body, value.text);
       ui.primary.onclick = () => { try { window.open(value.url, "_blank", "noopener"); } catch (e) { /* ignore */ } };
+      paintBody();
     };
 
-    if (cached && cached.version === target && cached.text) applyValue(cached, false);
-    else ui.body.appendChild(node("div", "opacity:.6", "正在读取…"));
+    const cached = readNotes();
+    if (cached && cached.version === target && cached.texts && (cached.texts.zh || cached.texts.en)) {
+      applyValue(cached, false);
+    } else if (!ui.body.childNodes.length) {
+      ui.body.appendChild(node("div", "opacity:.6", "正在读取…"));
+    }
     if (!target) { ui.meta.textContent = "未识别宿主版本"; return; }
 
-    /* 自动检查只刷新「上次检查」与最新版本状态；扫出新的未安装版时重渲染成新版内容。 */
+    /* 自动检查只刷新「上次检查」与最新版本状态；扫出新的未安装版时换成新版内容。 */
     checkLatest(false).then((result) => {
       if (token !== ui.renderToken) return;
       if (result.ok && updateKind() === "upgrade" && latestRelease.version !== target) { openOverlay(version); return; }
@@ -716,9 +769,10 @@
       applyValue(value, true);
     }, (error) => {
       if (token !== ui.renderToken) return;
-      if (!(cached && cached.version === target)) {
+      if (!texts) {
         ui.meta.textContent = "读取失败";
         ui.body.textContent = "";
+        ui.body.style.opacity = "1";
         ui.body.appendChild(node("div", "opacity:.75", "读取更新说明失败：" + (error && error.message ? error.message : String(error))));
       }
     });
@@ -794,10 +848,18 @@
     chip.title = version ? "当前版本 " + version + "：查看更新说明" : "查看版本更新说明";
   }
   let observer = null;
+  let chipMissAt = 0;
   function ensureChip() {
     if (!getConfig().showVersion) { removeChip(); return; }
     const host = brandRow();
-    if (!host) return;
+    if (!host) {
+      /* 宿主改类名或结构变化时，胶囊会静默消失；留一条诊断便于定位（一分钟最多一条）。 */
+      if (Date.now() - chipMissAt > 60000) {
+        chipMissAt = Date.now();
+        diag("chip.miss");
+      }
+      return;
+    }
     paintChip(host, runningVersion);
     if (!observer && document.getElementById(CHIP_ID)) {
       observer = new MutationObserver(() => {
@@ -1084,6 +1146,8 @@
         seg(cfg.showVersion, [{ value: true, label: "显示" }, { value: false, label: "隐藏" }], "showVersion"),
         h(Row, { label: "胶囊文字" }),
         seg(cfg.chipFull, [{ value: true, label: "全称" }, { value: false, label: "尾段" }], "chipFull"),
+        h(Row, { label: "说明语言" }),
+        seg(cfg.notesLang, [{ value: "zh", label: "中文" }, { value: "en", label: "EN" }], "notesLang"),
         h(Row, { label: "更新说明" }),
         h("div", { style: S.body },
           h("button", {
