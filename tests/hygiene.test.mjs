@@ -40,14 +40,11 @@ test("启动时会触发一次新版本检查（否则命中说明缓存后发�
   assert.ok(/checkLatest\(false\)/.test(src), "启动路径应调用 checkLatest(false)");
 });
 
-test("浮层徽标：有新版本与「更新由宿主完成」共用同一套 pill 样式，且都不可点", () => {
-  assert.ok(/const pill = \(text, tone\)/.test(src), "徽标必须都走 pill 助手，避免各自一套样式");
-  assert.ok(/pill\("有新版本 " \+ target, "accent"\)/.test(src), "应有「有新版本 X」徽标");
-  assert.ok(/pill\("更新由宿主完成", "plain"\)/.test(src), "「更新由宿主完成」应用白色 plain 色调");
-  assert.ok(!/openHostUpdate/.test(src), "该徽标只是提示，不应代点宿主元素");
-  assert.ok(!/data-br-new/.test(src), "胶囊不再画圆点，提示集中在浮层徽标上");
+test("标题区只标精确档位，未安装事实写在来源行", () => {
+  assert.ok(/pill\(stabilityLabel\(target\), "muted"\)/.test(src), "档位徽标应使用精确档位（内测/公测/发布候选/正式版）");
+  assert.ok(!/pill\("更新由宿主完成"/.test(src), "「更新需在宿主完成」应并进来源行，不再单独占一枚徽标");
+  assert.ok(/未安装，更新需在宿主完成/.test(src), "预览未安装版本时，来源行必须写明这一点");
 });
-
 test("有新版本时胶囊使用宿主主题色", () => {
   assert.ok(/chip\.style\.borderColor = "var\(--dsw-alias-state-business-primary/.test(src), "胶囊边框应改为宿主业务色");
   assert.ok(/const newest = updateKind\(\) === "upgrade"/.test(src), "胶囊只在「不降档」的更新时上色");
@@ -57,23 +54,97 @@ test("稳定度分档：alpha < beta < rc < 正式，降档只算可选预览", 
   assert.ok(/const STABILITY = \{ alpha: 1, beta: 2, rc: 3, stable: 4 \}/.test(src), "应有稳定度分档表");
   assert.ok(/function updateKind\(\)/.test(src), "应有 updateKind() 区分升级与预览");
   assert.ok(/=== "preview"/.test(src), "降档应走 preview 分支");
-  assert.ok(/可选预览 /.test(src), "降档时应用「可选预览」措辞，而不是「有新版本」");
+  assert.ok(/预览 " \+ latestRelease\.version/.test(src), "降档时状态行应用「预览」措辞，而不是「有新版本」");
 });
 
-test("降档预览：徽标可点、能来回切、底部不再多一颗按钮", () => {
+test("可点徽标用 link 档：蓝色、无下划线", () => {
+  assert.ok(/tone === "link"/.test(src), "pill 应有 link 档定义");
+  assert.ok(/"预览 " \+ latestRelease\.version \+ " 说明"[\s\S]{0,60}"link"/.test(src), "预览入口应用 link 档");
+  assert.ok(/\+ " 说明"[\s\S]{0,40}"link"/.test(src), "返回入口应用 link 档");
+  assert.ok(!/text-decoration:underline/.test(src), "link 档不应带下划线");
+});
+test("返回当前版只在展示非当前版时出现，且点击后退出精确模式", () => {
+  assert.ok(/const showBack = exact && preview && version !== runningVersion/.test(src), "展示当前版时不应出现返回按钮");
+  assert.ok(/openOverlay\(runningVersion\)/.test(src), "返回时应退出 exact 模式，否则按钮不会消失");
+  assert.ok(!/openOverlay\(runningVersion, true\)/.test(src), "返回按钮不能带 exact=true");
+});
+
+test("降档预览：入口可点、能来回切、底部不再多一颗按钮", () => {
   assert.ok(/const pillAction = \(text, tone, onClick, title\)/.test(src), "可点徽标应复用同一套 pill 样式");
-  assert.ok(/可选预览 " \+ latestRelease\.version \+ " · "/.test(src), "预览徽标应合并档位文字，不再单开一颗");
-  assert.ok(/返回当前版/.test(src), "查看预览版后必须能回到当前版");
-  assert.ok(!/" 说明"/.test(src), "底部不应再有独立的「查看 X 说明」按钮");
+  assert.ok(/预览 " \+ latestRelease\.version \+ " 说明"/.test(src), "预览入口文案应直接说「预览 X 说明」");
+  assert.ok(/返回当前版 " \+ \(runningVersion \|\| ""\) \+ " 说明"/.test(src), "返回入口文案应说「返回当前版 X 说明」");
+  assert.ok(!/peek/.test(src), "底部不应再有独立的「查看 X 说明」按钮");
 });
-
 test("浮层底部单行不换行：状态文字省略、按钮各自固定宽", () => {
   assert.ok(/flex-wrap:nowrap;overflow:hidden/.test(src), "底部应禁止默认换行");
   assert.ok(/white-space:nowrap;overflow:hidden;text-overflow:ellipsis/.test(src), "状态文字过长应省略而不是折行");
 });
 
+test("发布说明里的 ### 小标题按标题渲染，不再显示原文", () => {
+  assert.ok(/line\.indexOf\("### "\) === 0/.test(src), "应识别三级标题");
+  assert.ok(/line\.slice\(4\)/.test(src), "三级标题应去掉 ### 前缀再渲染");
+});
+
+test("诊断写入降噪：状态没翻转就不落盘", () => {
+  const guard = src.indexOf('if (want === registered) return;');
+  const write = src.indexOf('diag("brand.sync"');
+  assert.ok(guard > 0 && write > guard, "brand.sync 的诊断应写在状态判断之后");
+});
+
+test("打开浮层不会连发两次 releases 请求", () => {
+  assert.ok(/async function fetchReleases\(force\)/.test(src), "fetchReleases 应支持强制刷新");
+  assert.ok(/releasesMemo/.test(src), "应有短时记忆复用同一份列表");
+  assert.ok(/fetchReleases\(force\)/.test(src), "手动检查应穿透缓存");
+});
+
+test("浮层高度只由 CSS 决定，不随内容量变化", () => {
+  assert.ok(/height:76vh;max-height:76vh/.test(src), "卡片应固定 76vh");
+  assert.ok(!/card\.style\.height/.test(src), "不得再写内联高度——内联值会盖掉 CSS，导致两次打开高度不一致");
+  assert.ok(!/lastCardHeight/.test(src), "不应记住上次的像素高度");
+  assert.ok(!/measureNatural|settleHeight/.test(src), "不应再测量或结算内容高度");
+  assert.ok(!/transition:height/.test(src), "高度恒定后不需要高度过渡");
+});
+
+test("发布说明只保留中文段，语言切换行被跳过", () => {
+  assert.ok(/@@CUT@@/.test(src), "应在英文段标题处截断");
+  assert.ok(/id="en-/.test(src), "应按 en- 前缀识别英文段");
+  assert.ok(/\(中文\|简体中文\|English\|EN\)/.test(src), "应跳过纯文本的语言切换行");
+});
+
+test("档位只剩 muted 与 link，已死的 accent/plain 分支被删掉", () => {
+  assert.ok(!/tone === "accent"/.test(src), "accent 档已无调用方，应删除");
+  assert.ok(!/tone === "plain"/.test(src), "plain 档已无调用方，应删除");
+  assert.ok(/tone === "link"/.test(src), "link 档仍在用");
+});
+
+test("正文排版：隐藏语言切换行、长链接压成可点入口", () => {
+  assert.ok(/language-switch|中文 \| English|indexOf\("\|"\) >= 0/.test(src), "应识别并跳过语言切换行");
+  assert.ok(/full changelog/i.test(src), "应识别 Full Changelog 行");
+  assert.ok(/查看完整变更/.test(src), "Changelog 应压成「查看完整变更」");
+});
+
+test("关闭入口只有一处；底部条内容垂直居中", () => {
+  assert.ok(!/node\("button"[^)]*"关闭"\)/.test(src), "底部不应再有「关闭」按钮，只保留右上角 ×");
+  assert.ok(/padding:12px 28px;border-top/.test(src), "底部条上下内边距应相等，内容才垂直居中");
+  assert.ok(!/padding:12px 28px 18px/.test(src), "不得再用上下不等的内边距");
+});
+
+test("切换版本只换内容，不销毁重建浮层", () => {
+  assert.ok(/function buildOverlayShell\(\)/.test(src), "应先建一次壳");
+  assert.ok(/function renderOverlay\(ui, version, exact\)/.test(src), "渲染应只接收壳与版本参数");
+  assert.ok(/if \(!overlayUi\) overlayUi = buildOverlayShell\(\);/.test(src), "openOverlay 只在没有壳时建壳");
+  assert.ok(!/function openOverlay\(version, exact\) \{\s*closeOverlay\(\);/.test(src), "openOverlay 不应先拆掉旧浮层");
+  assert.ok(/overlayUi\.renderToken \+= 1; overlayUi = null;/.test(src), "关闭时应让未回来的请求作废");
+});
+
+test("浮层有无障碍语义与焦点管理", () => {
+  assert.ok(/setAttribute\("role", "dialog"\)/.test(src), "浮层应声明 role=dialog");
+  assert.ok(/setAttribute\("aria-modal", "true"\)/.test(src), "浮层应声明 aria-modal");
+  assert.ok(/overlayPriorFocus/.test(src), "关闭后应把焦点还回原处");
+});
+
 test("扫描状态文案只有一处实现，打开与手动检查口径一致", () => {
-  assert.ok(/const paintScan = \(result\)/.test(src), "状态文案应集中在一个函数里");
+  assert.ok(/ui\.paintScan = \(result\)/.test(src), "状态文案应集中在一个函数里");
   const calls = (src.match(/paintScan\(result\)/g) || []).length;
   assert.ok(calls >= 2, `打开与手动检查都应调用 paintScan（实际 ${calls} 处）`);
 });

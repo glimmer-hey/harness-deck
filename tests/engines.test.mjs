@@ -59,8 +59,9 @@ test("覆盖实测基线 0.3.0-rc.4", () => {
   assert.ok(satisfies("0.3.0-rc.4", range), `声明 ${range} 未覆盖实测基线 0.3.0-rc.4`);
 });
 
-test("上界收到次版本号：0.4.0 不放进声明", () => {
+test("上界排除 0.4.0 及其预发布", () => {
   assert.ok(!satisfies("0.4.0", range), `声明 ${range} 不该覆盖未验证的 0.4.0`);
+  assert.ok(!satisfies("0.4.0-alpha.1", range), `声明 ${range} 不该放行未实测的 0.4.0 预发布`);
 });
 
 test("0.2.0 / 0.2.1 不在声明内", () => {
