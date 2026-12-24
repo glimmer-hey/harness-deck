@@ -329,6 +329,30 @@
   }
   const updateAvailable = () => !!(latestRelease && runningVersion && compareVersions(latestRelease.version, runningVersion) > 0);
 
+  /** 稳定度分档：alpha（内测）< beta（公测）< rc（发布候选）< 正式版。 */
+  const STABILITY = { alpha: 1, beta: 2, rc: 3, stable: 4 };
+  const stabilityOf = (version) => {
+    const pre = String(version || "").split("-")[1] || "";
+    if (!pre) return STABILITY.stable;
+    const word = pre.replace(/[.\d].*$/, "");
+    return STABILITY[word] || 0;
+  };
+  const stabilityLabel = (version) => {
+    const rank = stabilityOf(version);
+    return rank === STABILITY.stable ? "正式版" : rank === STABILITY.rc ? "发布候选" : rank === STABILITY.beta ? "公测" : rank === STABILITY.alpha ? "内测" : "未知档位";
+  };
+
+  /**
+   * 更新类型：
+   *  null      没有更高版本
+   *  "upgrade" 更高版本且稳定度不低于当前（含升档、同档、转正式）——可以提示「有新版本」
+   *  "preview" 更高版本但稳定度更低（如 rc → alpha）——只作可选预览，不推着用户升级
+   */
+  function updateKind() {
+    if (!updateAvailable()) return null;
+    return stabilityOf(latestRelease.version) < stabilityOf(runningVersion) ? "preview" : "upgrade";
+  }
+
   async function fetchReleases() {
     const res = await fetch("https://api.github.com/repos/" + REPO + "/releases?per_page=10", { headers: { accept: "application/vnd.github+json" } });
     if (!res.ok) throw new Error("HTTP " + res.status);
@@ -406,6 +430,20 @@
    * 不再硬编码蓝色，浅色与深色主题自动跟随。
    * tone: "muted"（预发布/正式版、更新由宿主完成这类中性标记）| "accent"（有新版本这类需要一眼看到的标记）。
    */
+  /** 可点击的徽标：样式与 pill 完全一致，只是多一个动作。 */
+  const pillAction = (text, tone, onClick, title) => {
+    const el = pill(text, tone);
+    el.style.cursor = "pointer";
+    el.setAttribute("role", "button");
+    el.setAttribute("tabindex", "0");
+    if (title) el.title = title;
+    el.addEventListener("click", onClick);
+    el.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onClick(); }
+    });
+    return el;
+  };
+
   const pill = (text, tone) => {
     const base = "display:inline-flex;align-items:center;height:18px;padding:0 7px;border-radius:999px;font-size:11px;line-height:1;white-space:nowrap;";
     const style = tone === "accent"
@@ -457,11 +495,13 @@
       container.appendChild(node("div", "margin:2px 0", line));
     }
   }
-  function openOverlay(version) {
+  function openOverlay(version, exact) {
     closeOverlay();
     version = version || "";
-    /* 有未安装的新版就展示新版内容（像应用商店那样），否则展示当前安装版。 */
-    const showingLatest = updateAvailable() && latestRelease && latestRelease.version !== version;
+    /* 只有「更高且不降档」的更新才默认展示新版内容；降档的只作可选预览，默认仍显示当前版。 */
+    const upgrade = updateKind() === "upgrade";
+    const preview = updateKind() === "preview";
+    const showingLatest = !exact && upgrade && latestRelease && latestRelease.version !== version;
     const target = showingLatest ? latestRelease.version : version;
     const veil = node("div", "position:fixed;inset:0;background:rgba(0,0,0,.36);backdrop-filter:blur(3px);z-index:12000;display:flex;align-items:center;justify-content:center;padding:40px;opacity:0;transition:opacity .12s ease");
     veil.addEventListener("click", (event) => { if (event.target === veil) closeOverlay(); });
@@ -474,7 +514,24 @@
     if (target) titleRow.appendChild(pill(target.indexOf("-") >= 0 ? "预发布" : "正式版", "muted"));
     /* 两个提示共用同一套 pill 样式：先「有新版本 X」，再「更新由宿主完成」。 */
     if (showingLatest) titleRow.appendChild(pill("有新版本 " + target, "accent"));
-    if (showingLatest) {
+    if (preview && !exact) {
+      /* 降档更新：一颗可点徽标说明「这是可选预览、档位更低」，点了看该版说明。 */
+      titleRow.appendChild(pillAction(
+        "可选预览 " + latestRelease.version + " · " + stabilityLabel(latestRelease.version),
+        "muted",
+        () => openOverlay(latestRelease.version, true),
+        "点开查看 " + latestRelease.version + " 的更新说明"
+      ));
+    }
+    if (exact && preview) {
+      titleRow.appendChild(pillAction(
+        "返回当前版 " + (version || ""),
+        "muted",
+        () => openOverlay(runningVersion, true),
+        "回到当前安装版本的说明"
+      ));
+    }
+    if (showingLatest || (preview && !exact) || (exact && preview)) {
       /* 纯提示，不可点：本插件不负责更新，更新动作由宿主完成。 */
       titleRow.appendChild(pill("更新由宿主完成", "plain"));
     }
@@ -489,18 +546,21 @@
     card.appendChild(head);
     const body = node("div", "padding:4px 28px 8px;overflow:auto;flex:1 1 auto;font-size:13.5px");
     card.appendChild(body);
-    const foot = node("div", "display:flex;align-items:center;gap:10px;padding:12px 28px 18px;border-top:1px solid var(--border-subtle,#ffffff14)");
+    /* 单行布局：不默认换行，状态文字过长就省略，按钮各自保持原宽。 */
+    const foot = node("div", "display:flex;align-items:center;gap:10px;padding:12px 28px 18px;border-top:1px solid var(--border-subtle,#ffffff14);flex-wrap:nowrap;overflow:hidden");
     const cachedUpdate = readUpdate();
-    const scanLine = node("span", "flex:1 1 auto;font-size:12px;opacity:.62", "上次检查：" + scannedLabel(cachedUpdate && cachedUpdate.checkedAt));
-    const scanBtn = node("button", "height:28px;padding:0 10px;border-radius:7px;border:1px solid var(--border-subtle,#ffffff1f);background:transparent;color:inherit;font-size:12.5px;cursor:pointer;flex:0 0 auto", "检查更新");
+    const scanLine = node("span", "flex:1 1 auto;min-width:0;font-size:12px;opacity:.62;white-space:nowrap;overflow:hidden;text-overflow:ellipsis", "上次检查：" + scannedLabel(cachedUpdate && cachedUpdate.checkedAt));
+    const scanBtn = node("button", "height:28px;padding:0 10px;border-radius:7px;border:1px solid var(--border-subtle,#ffffff1f);background:transparent;color:inherit;font-size:12.5px;cursor:pointer;flex:0 0 auto;white-space:nowrap", "检查更新");
     /* 打开浮层与手动点「检查更新」共用这套状态文案，避免两处显示不一致。 */
     const paintScan = (result) => {
       if (!result) return;
       let text = "上次检查：" + scannedLabel(result.at);
       if (!result.ok) {
         text += " · 检查失败：" + String(result.error).slice(0, 60);
-      } else if (updateAvailable()) {
+      } else if (updateKind() === "upgrade") {
         text += " · 有新版本 " + latestRelease.version;
+      } else if (updateKind() === "preview") {
+        text += " · 可选预览 " + latestRelease.version + "（" + stabilityLabel(latestRelease.version) + "）";
       } else if (result.version) {
         text += " · 已是最新（" + result.version + "）";
       }
@@ -520,9 +580,9 @@
         paintScan(result);
       });
     });
-    const ghost = node("button", "height:30px;padding:0 12px;border-radius:8px;border:1px solid transparent;background:transparent;color:inherit;font-size:13px;opacity:.8;cursor:pointer", "关闭");
+    const ghost = node("button", "height:30px;padding:0 12px;border-radius:8px;border:1px solid transparent;background:transparent;color:inherit;font-size:13px;opacity:.8;cursor:pointer;white-space:nowrap", "关闭");
     ghost.type = "button"; ghost.addEventListener("click", closeOverlay);
-    const primary = node("button", "height:30px;padding:0 14px;border-radius:8px;border:1px solid transparent;background:var(--dsw-alias-state-business-primary,#4f7cff);color:#fff;font-size:13px;font-weight:500;cursor:pointer", "在浏览器打开");
+    const primary = node("button", "height:30px;padding:0 14px;border-radius:8px;border:1px solid transparent;background:var(--dsw-alias-state-business-primary,#4f7cff);color:#fff;font-size:13px;font-weight:500;cursor:pointer;white-space:nowrap", "在浏览器打开");
     primary.type = "button";
     foot.appendChild(scanLine); foot.appendChild(scanBtn); foot.appendChild(ghost); foot.appendChild(primary);
     card.appendChild(foot);
@@ -544,7 +604,7 @@
     /* 自动检查只刷新「上次检查」与最新版本状态；若扫描出新的未安装版，重开一次浮层换成新版内容。 */
     checkLatest(false).then((result) => {
       if (overlay !== veil) return;
-      if (result.ok && updateAvailable() && latestRelease.version !== target) { openOverlay(version); return; }
+      if (result.ok && updateKind() === "upgrade" && latestRelease.version !== target) { openOverlay(version); return; }
       paintScan(result);
     });
     fetchNotes(target).then((value) => {
@@ -612,7 +672,7 @@
       chip.textContent = getConfig().chipFull ? full : shortLabel(version);
     }
     /* 新版本提示由宿主在侧栏给出；胶囊只负责「看说明」，不再自己造提示。 */
-    const newest = updateAvailable();
+    const newest = updateKind() === "upgrade";
     /* 有新版本时胶囊本身也用宿主的业务色，跟侧栏那个「新版本」提示同色系。 */
     if (newest) {
       chip.style.borderColor = "var(--dsw-alias-state-business-primary,#4f7cff)";
@@ -922,7 +982,7 @@
           }, "查看更新说明")
         )
       ),
-      h("div", { style: S.hint }, "胶囊默认显示宿主版本号全称（如 0.3.0-rc.4），可切到尾段（如 rc.4）。点开时：若有尚未安装的新版，先展示新版说明并标注「有新版本」与「更新由宿主完成」；否则展示当前版说明。说明来自 GitHub Releases，读一次后缓存在本机。当前版本：" + (runningVersion || "未识别") + "。"),
+      h("div", { style: S.hint }, "胶囊默认显示宿主版本号全称（如 0.3.0-rc.4），可切到尾段（如 rc.4）。点开时：若有更高且稳定度不低于当前的新版，先展示新版说明并标注「有新版本」；若新版稳定度更低（如 rc → alpha），只标注「可选预览」、正文仍显示当前版，需要手动点开才看新版说明。说明来自 GitHub Releases，读一次后缓存在本机。当前版本：" + (runningVersion || "未识别") + "。"),
 
       h("div", { style: S.divider }),
 
