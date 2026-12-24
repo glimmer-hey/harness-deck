@@ -6,6 +6,15 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- 「更新由宿主完成」徽标改用白色（`--dsw-alias-label-primary`），不再是半灰；与「有新版本 X」的强调色形成层次。
+- 胶囊在检测到未安装新版时，边框与文字改用宿主主题色（`--dsw-alias-state-business-primary`），与宿主侧栏的「新版本」提示同色系；没有新版时恢复默认配色。
+
+### Notes
+
+- 扫描机制保持不变：宿主没有对外暴露「最新版本」服务或事件（客户端事件仅 connection/reset、locale/change、slots/changed、theme/change），且浮层正文需要 release 说明，必须自己拉 GitHub Releases。
+
 ## [2.0.0] — 未发布
 
 > 主版本号变更的原因：设置页从 7 个分组重排为 4 个分组加「诊断」，属于用户可感知的布局不兼容变更；配置键未变、旧设置全部沿用，但操作路径变了。

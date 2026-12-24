@@ -43,9 +43,14 @@ test("启动时会触发一次新版本检查（否则命中说明缓存后发�
 test("浮层徽标：有新版本与「更新由宿主完成」共用同一套 pill 样式，且都不可点", () => {
   assert.ok(/const pill = \(text, tone\)/.test(src), "徽标必须都走 pill 助手，避免各自一套样式");
   assert.ok(/pill\("有新版本 " \+ target, "accent"\)/.test(src), "应有「有新版本 X」徽标");
-  assert.ok(/pill\("更新由宿主完成", "muted"\)/.test(src), "应有「更新由宿主完成」提示徽标");
+  assert.ok(/pill\("更新由宿主完成", "plain"\)/.test(src), "「更新由宿主完成」应用白色 plain 色调");
   assert.ok(!/openHostUpdate/.test(src), "该徽标只是提示，不应代点宿主元素");
   assert.ok(!/data-br-new/.test(src), "胶囊不再画圆点，提示集中在浮层徽标上");
+});
+
+test("有新版本时胶囊使用宿主主题色", () => {
+  assert.ok(/chip\.style\.borderColor = "var\(--dsw-alias-state-business-primary/.test(src), "胶囊边框应改为宿主业务色");
+  assert.ok(/const newest = updateAvailable\(\)/.test(src), "胶囊需要通过 updateAvailable 判断是否需要上色");
 });
 
 test("扫描状态文案只有一处实现，打开与手动检查口径一致", () => {

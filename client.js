@@ -410,7 +410,9 @@
     const base = "display:inline-flex;align-items:center;height:18px;padding:0 7px;border-radius:999px;font-size:11px;line-height:1;white-space:nowrap;";
     const style = tone === "accent"
       ? "border:1px solid var(--dsw-alias-state-business-primary,#4f7cff);color:var(--dsw-alias-state-business-primary,#4f7cff);"
-      : "border:1px solid var(--dsw-alias-border-l2,#ffffff1f);color:var(--dsw-alias-label-secondary,#999);";
+      : tone === "plain"
+        ? "border:1px solid var(--dsw-alias-border-l2,#ffffff1f);color:var(--dsw-alias-label-primary,#eee);"
+        : "border:1px solid var(--dsw-alias-border-l2,#ffffff1f);color:var(--dsw-alias-label-secondary,#999);";
     return node("span", base + style, text);
   };
   function closeOverlay() {
@@ -474,7 +476,7 @@
     if (showingLatest) titleRow.appendChild(pill("有新版本 " + target, "accent"));
     if (showingLatest) {
       /* 纯提示，不可点：本插件不负责更新，更新动作由宿主完成。 */
-      titleRow.appendChild(pill("更新由宿主完成", "muted"));
+      titleRow.appendChild(pill("更新由宿主完成", "plain"));
     }
     titles.appendChild(titleRow);
     const meta = node("div", "margin-top:4px;font-size:12px;opacity:.6", "正在读取…");
@@ -610,6 +612,15 @@
       chip.textContent = getConfig().chipFull ? full : shortLabel(version);
     }
     /* 新版本提示由宿主在侧栏给出；胶囊只负责「看说明」，不再自己造提示。 */
+    const newest = updateAvailable();
+    /* 有新版本时胶囊本身也用宿主的业务色，跟侧栏那个「新版本」提示同色系。 */
+    if (newest) {
+      chip.style.borderColor = "var(--dsw-alias-state-business-primary,#4f7cff)";
+      chip.style.color = "var(--dsw-alias-state-business-primary,#4f7cff)";
+    } else {
+      chip.style.borderColor = "";
+      chip.style.color = "";
+    }
     chip.title = version ? "当前版本 " + version + "：查看更新说明" : "查看版本更新说明";
   }
   let observer = null;
