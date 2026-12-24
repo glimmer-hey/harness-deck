@@ -1,6 +1,6 @@
 {
   "name": "harness-deck",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "Harness 甲板：侧栏品牌位 + 版本胶囊与更新说明（含新版扫描）+ 插件页搜索页签",
   "keywords": [
     "harness-plugin",

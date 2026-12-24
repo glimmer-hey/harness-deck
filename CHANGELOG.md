@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.0.1] — 2026-12-24
+
 ### Changed
 
 - 「更新由宿主完成」徽标改用白色（`--dsw-alias-label-primary`），不再是半灰；与「有新版本 X」的强调色形成层次。
