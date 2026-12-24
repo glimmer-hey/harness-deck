@@ -1,15 +1,27 @@
 /**
- * Brand deck — client half.
+ * harness-deck — client half（客户端半边）。
  *
- * 两件事合成一个插件：
+ * 三件事合成一个插件：
  *  1. 品牌位：把侧栏的 `sidebar.brand.name` 换成自定义文字或图片，鲸鱼图标不动。
- *  2. 版本入口：品牌行右侧常驻一枚版本胶囊，点开看当前宿主的本版更新说明。
+ *  2. 版本入口：品牌行右侧常驻一枚版本胶囊，点开看宿主更新说明（有更高且不降档的新版时先显示新版）。
+ *  3. 插件搜索：插件页的 `plugins.tab` 页签，按分组筛选、排序、启停与跳详情。
  *
- * 零轮询：启动时有界重试插胶囊，之后只监听品牌行自身与窗口聚焦。
+ * 分区索引（按出现顺序，便于定位）：
+ *   configuration       配置读写、normalize、写盘失败提示、诊断记录
+ *   styles              注入的 CSS 与设置页样式表 S
+ *   version: local cache / running host version / release notes
+ *   version: 最新版本检查  6 小时 TTL 缓存、稳定度分档、updateKind()
+ *   version: overlay      更新说明浮层（含可选预览与返回当前版）
+ *   version: chip         品牌行里的版本胶囊（DOM 注入 + 六次有界重试）
+ *   settings panel        设置页：品牌 / 排版 / 版本 / 插件搜索 / 诊断
+ *   plugins page search   plugins.tab 页签
+ *   activation            apply()：插槽注入、注册同步、清理
+ *
+ * 零轮询：启动时有界重试插胶囊与品牌位，之后只监听品牌行自身与窗口聚焦。
  */
 (() => {
   const PLUGIN_ID = "harness-deck";
-  const PLUGIN_VERSION = "2.0.1";
+  const PLUGIN_VERSION = "2.1.0";
   const STYLE_ID = PLUGIN_ID + "-style";
   const CHIP_ID = PLUGIN_ID + "-chip";
   const STORAGE_KEY = PLUGIN_ID + ".config";

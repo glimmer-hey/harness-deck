@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.1.0] — 2026-12-24
+
 ### Changed
 
 - **稳定度感知的更新提示**：按 alpha（内测）< beta（公测）< rc（发布候选）< 正式版 分档。更高版本且稳定度不低于当前时才提示「有新版本」并默认展示新版说明；更高但**降档**（如 `0.3.0-rc.4` → `0.4.0-alpha.1`）只标「可选预览 X」与「内测 · 低于当前」，正文仍显示当前版，需要手动点「查看 X 说明」才切换。
@@ -24,7 +26,7 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 - 扫描机制保持不变：宿主没有对外暴露「最新版本」服务或事件（客户端事件仅 connection/reset、locale/change、slots/changed、theme/change），且浮层正文需要 release 说明，必须自己拉 GitHub Releases。
 
-## [2.0.0] — 未发布
+## [2.0.0] — 2026-12-23
 
 > 主版本号变更的原因：设置页从 7 个分组重排为 4 个分组加「诊断」，属于用户可感知的布局不兼容变更；配置键未变、旧设置全部沿用，但操作路径变了。
 
