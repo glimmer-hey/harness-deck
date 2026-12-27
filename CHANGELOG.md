@@ -6,6 +6,20 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.2.0] — 2026-12-27
+
+### Changed
+
+- **宿主版本声明放宽到 `>=0.2.2-rc.1 <0.5.0-0`**：`0.4.0-rc.1` 实测通过（品牌位、版本胶囊、插件页搜索三处均在实机核对）。旧上界 `<0.4.0-0` 把正在运行的版本排除在外——宿主用 `semver.satisfies(version, range, { includePrerelease: true })` 判定，`0.4.0-rc.1` 不在旧范围内，一旦走到安装/升级那条判定就会被 `incompatible-version` 拒掉；直接写 `<0.5.0-0` 即可放行 0.4 的预发布，无需再补子句。
+- **关联服务键改为冒号优先**：0.4 起键名是 `remote:pluginManager`，运行时仍把旧的点号名归一化成冒号形式，但这层兼容后续会移除。新增 `remoteService()`，先试冒号键、再回退旧点号键，0.3 与 0.4 两代宿主都能取到插件管理器。
+- **主题令牌跟 0.4 改名**：警告色 `--dsw-alias-state-warning-primary`（0.4 已无此名）改为 `--dsw-alias-state-warn-primary`；`--dsw-alias-bg-subtle`（0.4 已无此名）改为 `--dsw-alias-bg-layer-2`。
+- **浮层不再固定深色**：背景、文字、边框与分隔线原先挂在 `--surface-raised` / `--text-primary` / `--border-subtle` / `--border-strong` 上，而这四个变量在任何已安装的包里都没有定义，实际一直走硬编码深色。现改为宿主真实令牌优先（`--dsw-alias-bg-overlay` / `--dsw-alias-label-primary` / `--dsw-alias-border-l1` / `--dsw-alias-border-l2`），旧变量与老回退值保留在内层，浅色主题下浮层会跟着变。
+
+### Added
+
+- 回归测试新增 4 项：0.4 实测基线覆盖、上界排除 0.5、冒号服务键优先、令牌旧名不得回潮。其中「0.4 冒号服务键」用例按「兼容层已删」的严格宿主语义编写，把解析改回只试点号会失败。
+
+
 ## [2.1.3] — 2026-12-24
 
 ### Changed

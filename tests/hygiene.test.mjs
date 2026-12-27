@@ -134,7 +134,7 @@ test("关闭入口只有一处；底部条内容垂直居中", () => {
   assert.ok(!/node\("button"[^)]*"关闭"\)/.test(src), "底部不应再有「关闭」按钮，只保留右上角 ×");
   assert.ok(/padding:12px 28px;flex-wrap:nowrap/.test(src), "底部条上下内边距应相等，内容才垂直居中");
   assert.ok(!/padding:12px 28px;border-top/.test(src), "底栏不再自画通栏线，改用内缩内线");
-  assert.ok(/footRule = node\("div", "flex:0 0 auto;height:1px;background:var\(--border-subtle,#ffffff14\);margin:0 28px"\)/.test(src), "内线与正文标题线同缩进（28px）、同色");
+  assert.ok(/footRule = node\("div", "flex:0 0 auto;height:1px;background:var\(--dsw-alias-border-l1,var\(--border-subtle,#ffffff14\)\);margin:0 28px"\)/.test(src), "内线与正文标题线同缩进（28px）、同色");
   assert.ok(!/padding:12px 28px 18px/.test(src), "不得再用上下不等的内边距");
 });
 
@@ -184,4 +184,16 @@ test("图片处理与清除配置失败会给出可见反馈", () => {
 test("品牌位兜底定时器被收集并在卸载时清理", () => {
   assert.ok(/const brandTimers = \[/.test(src), "重试用的 setTimeout id 应被收集");
   assert.ok(/brandTimers\.forEach\(clearTimeout\)/.test(src), "卸载清理里应清掉这些定时器");
+});
+
+test("关联服务键先试冒号（0.4 的键名），再回退旧点号", () => {
+  assert.ok(/function remoteService\(name\)/.test(src), "关联服务键应集中在一处解析，便于两代键名共存");
+  assert.match(src, /name\.replace\("\.", ":"\)/, "应先试冒号形式的键名（0.4 起 remote:pluginManager）");
+  assert.ok(!/\.get\("remote\.pluginManager"\)/.test(src), "不要再直接写旧的点号键，0.4 之后会被移除");
+});
+
+test("主题令牌跟着 0.4 改名，且不留已消失的令牌", () => {
+  assert.ok(/--dsw-alias-state-warn-primary/.test(src), "警告色应使用 0.4 的 --dsw-alias-state-warn-primary");
+  assert.ok(!/--dsw-alias-state-warning-primary/.test(src), "0.4 已把该令牌改名，旧名解析不到值");
+  assert.ok(!/--dsw-alias-bg-subtle/.test(src), "0.4 没有 --dsw-alias-bg-subtle，应改用 --dsw-alias-bg-layer-2");
 });

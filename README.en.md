@@ -75,8 +75,9 @@ the source changes.
 ## Compatibility
 
 - Lower bound: `0.2.2-rc.1`. Releases `0.2.0` and `0.2.1` have no `settings.section` slot.
-- Upper bound: `< 0.4.0` (exclusive). Minor-version ceiling, so `0.3.x` release candidates stay usable; `0.4.0` needs a fresh check.
-- Verified baseline: `0.3.0-rc.4`, with the brand slot, version chip and plugin search all checked on a real host.
+- Upper bound: `< 0.5.0-0`. Minor-version ceiling, so `0.4.x` release candidates stay usable; `0.5.0` needs a fresh check.
+- Verified baseline: `0.4.0-rc.1`, with the brand slot, version chip and plugin search all checked on a real host.
+- 0.4 differences: the associated service key is tried as `remote:pluginManager` first with the old dotted key as fallback, the warning colour uses `--dsw-alias-state-warn-primary`, and the overlay background, text and rules fall back through host tokens instead of staying dark-only.
 
 `package.json`'s `engines` field is the source of truth.
 

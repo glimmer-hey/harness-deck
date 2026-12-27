@@ -21,7 +21,7 @@
  */
 (() => {
   const PLUGIN_ID = "harness-deck";
-  const PLUGIN_VERSION = "2.1.3";
+  const PLUGIN_VERSION = "2.2.0";
   const STYLE_ID = PLUGIN_ID + "-style";
   const CHIP_ID = PLUGIN_ID + "-chip";
   const STORAGE_KEY = PLUGIN_ID + ".config";
@@ -46,6 +46,22 @@
 
   let React = null;
   let pluginCtx = null;
+
+  /**
+   * 取关联服务（Cordis associated service）。
+   * 0.4 起键名用冒号 `remote:pluginManager`，运行时仍把旧的 `remote.pluginManager`
+   * 归一化成冒号形式；0.3 及更早只认点号，所以两个键都试，先冒号后点号。
+   */
+  function remoteService(name) {
+    if (!pluginCtx || typeof pluginCtx.get !== "function") return null;
+    for (const key of [name.replace(".", ":"), name]) {
+      try {
+        const svc = pluginCtx.get(key);
+        if (svc) return svc;
+      } catch (e) { /* 该键在此宿主上不存在，试下一个 */ }
+    }
+    return null;
+  }
   const h = (type, props, ...children) => React.createElement(type, props, ...children);
 
   /* ---------------- configuration ---------------- */
@@ -510,7 +526,7 @@
     const wrap = node("div", "flex:1 1 auto");
     String(text).split(/`([^`]+)`/).forEach((part, index) => {
       if (part === "") return;
-      if (index % 2 === 1) wrap.appendChild(node("code", "font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;padding:1px 5px;border-radius:5px;background:var(--border-subtle,#ffffff14)", part));
+      if (index % 2 === 1) wrap.appendChild(node("code", "font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;padding:1px 5px;border-radius:5px;background:var(--dsw-alias-bg-layer-2,var(--border-subtle,#ffffff14))", part));
       else wrap.appendChild(document.createTextNode(part));
     });
     return wrap;
@@ -527,7 +543,7 @@
       /* 「Full Changelog: <长链接>」压成一行可点的「查看完整变更」。 */
       if (/^full changelog/i.test(line)) {
         const url = (/(https?:\/\/\S+)/.exec(line) || [])[1] || "";
-        const wrapRow = node("div", "margin-top:14px;padding-top:10px;border-top:1px solid var(--border-subtle,#ffffff14)");
+        const wrapRow = node("div", "margin-top:14px;padding-top:10px;border-top:1px solid var(--dsw-alias-border-l1,var(--border-subtle,#ffffff14))");
         if (url) {
           const a = document.createElement("a");
           a.href = url;
@@ -552,7 +568,7 @@
       if (line.indexOf("## ") === 0) {
         list = null;
         container.appendChild(node("div", "font-size:13px;font-weight:600;margin:20px 0 8px", line.slice(3)));
-        container.appendChild(node("div", "height:1px;background:var(--border-subtle,#ffffff14);margin-bottom:10px"));
+        container.appendChild(node("div", "height:1px;background:var(--dsw-alias-border-l1,var(--border-subtle,#ffffff14));margin-bottom:10px"));
         continue;
       }
       if (line.indexOf("- ") === 0) {
@@ -576,7 +592,7 @@
     try { overlayPriorFocus = document.activeElement; } catch (e) { overlayPriorFocus = null; }
     veil.addEventListener("click", (event) => { if (event.target === veil) closeOverlay(); });
 
-    const card = node("div", "width:min(760px,100%);height:53vh;max-height:53vh;display:flex;flex-direction:column;overflow:hidden;border-radius:16px;background:var(--surface-raised,#1c1d20);color:var(--text-primary,#eee);border:1px solid var(--border-subtle,#ffffff14);box-shadow:0 32px 80px rgba(0,0,0,.5);font-size:14px;line-height:1.7");
+    const card = node("div", "width:min(760px,100%);height:53vh;max-height:53vh;display:flex;flex-direction:column;overflow:hidden;border-radius:16px;background:var(--dsw-alias-bg-overlay,var(--surface-raised,#1c1d20));color:var(--dsw-alias-label-primary,var(--text-primary,#eee));border:1px solid var(--dsw-alias-border-l1,var(--border-subtle,#ffffff14));box-shadow:0 32px 80px rgba(0,0,0,.5);font-size:14px;line-height:1.7");
     card.addEventListener("click", (event) => event.stopPropagation());
 
     const head = node("div", "display:flex;align-items:flex-start;gap:12px;padding:24px 28px 12px");
@@ -613,7 +629,7 @@
     const primary = node("button", "height:28px;padding:0 12px;border-radius:7px;border:1px solid var(--dsw-alias-state-business-primary,#4f7cff);background:var(--dsw-alias-state-business-primary,#4f7cff);color:#fff;font-size:12.5px;font-weight:500;cursor:pointer;flex:0 0 auto;white-space:nowrap", "在浏览器打开");
     primary.type = "button";
     foot.appendChild(scanLine); foot.appendChild(scanBtn); foot.appendChild(primary);
-    const footRule = node("div", "flex:0 0 auto;height:1px;background:var(--border-subtle,#ffffff14);margin:0 28px");
+    const footRule = node("div", "flex:0 0 auto;height:1px;background:var(--dsw-alias-border-l1,var(--border-subtle,#ffffff14));margin:0 28px");
     card.appendChild(footRule);
     card.appendChild(foot);
 
@@ -815,7 +831,7 @@
   function paintChip(host, version) {
     let chip = document.getElementById(CHIP_ID);
     if (!chip) {
-      chip = node("button", "margin-left:auto;height:22px;display:inline-flex;align-items:center;padding:0 10px;border-radius:8px;border:1px solid var(--border-strong,#8886);background:transparent;color:inherit;font-size:11px;font-weight:500;cursor:pointer;flex:0 0 auto");
+      chip = node("button", "margin-left:auto;height:22px;display:inline-flex;align-items:center;padding:0 10px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2,var(--border-strong,#8886));background:transparent;color:inherit;font-size:11px;font-weight:500;cursor:pointer;flex:0 0 auto");
       chip.id = CHIP_ID;
       chip.type = "button";
       chip.addEventListener("click", (event) => { event.preventDefault(); event.stopPropagation(); openOverlay(chip.dataset.version || ""); });
@@ -889,7 +905,7 @@
     rowLabel: { fontSize: "13px", color: "var(--dsw-alias-label-primary)", whiteSpace: "nowrap" },
     body: { display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", minWidth: 0 },
     hint: { fontSize: "11.5px", lineHeight: "17px", color: "var(--dsw-alias-label-secondary)", marginTop: "2px" },
-    warn: { fontSize: "11.5px", lineHeight: "17px", color: "var(--dsw-alias-state-warning-primary, #c98a00)" },
+    warn: { fontSize: "11.5px", lineHeight: "17px", color: "var(--dsw-alias-state-warn-primary, #c98a00)" },
     btn: { fontSize: "12px", lineHeight: "18px", padding: "4px 10px", borderRadius: "7px", border: "0.5px solid var(--dsw-alias-border-l2)", background: "transparent", color: "var(--dsw-alias-label-primary)", cursor: "pointer" },
     btnOn: { fontSize: "12px", lineHeight: "18px", padding: "4px 10px", borderRadius: "7px", border: "0.5px solid var(--dsw-alias-state-business-primary)", background: "var(--dsw-alias-state-business-primary)", color: "#fff", cursor: "pointer" },
     input: { fontSize: "13px", lineHeight: "20px", padding: "5px 9px", width: "100%", boxSizing: "border-box", borderRadius: "7px", border: "0.5px solid var(--dsw-alias-border-l2)", background: "var(--dsw-alias-bg-base)", color: "var(--dsw-alias-label-primary)", outline: "none" },
@@ -1239,7 +1255,7 @@
     const [scope, setScope] = React.useState("all");
     const [order, setOrder] = React.useState("name");
 
-    const pm = () => { try { return pluginCtx && typeof pluginCtx.get === "function" ? pluginCtx.get("remote.pluginManager") : null; } catch (e) { return null; } };
+    const pm = () => remoteService("remote.pluginManager");
 
     const load = () => {
       const svc = pm();
@@ -1313,7 +1329,7 @@
         h("div", { style: { display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" } },
           icon
             ? h("img", { src: icon, alt: "", style: { width: "28px", height: "28px", borderRadius: "7px", objectFit: "contain", flex: "0 0 auto" } })
-            : h("div", { style: { width: "28px", height: "28px", borderRadius: "7px", background: "var(--dsw-alias-bg-subtle, #ffffff14)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "12px", fontWeight: 600, flex: "0 0 auto" } }, initial),
+            : h("div", { style: { width: "28px", height: "28px", borderRadius: "7px", background: "var(--dsw-alias-bg-layer-2, #ffffff14)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "12px", fontWeight: 600, flex: "0 0 auto" } }, initial),
           h("div", { style: { display: "flex", flexDirection: "column", minWidth: 0 } },
             h("span", { style: { fontSize: "13px", fontWeight: 600 } }, bundleTitle(b)),
             h("code", { style: S.code }, b.name || "")

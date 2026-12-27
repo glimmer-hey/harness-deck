@@ -13,7 +13,7 @@ import vm from "node:vm";
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const src = readFileSync(join(root, "client.js"), "utf8");
 
-function makeReact(calls) {
+function makeReact(calls, opts = {}) {
   const react = {
     Fragment: "Fragment",
     createElement(type, props, ...children) {
@@ -22,7 +22,9 @@ function makeReact(calls) {
     useState(init) {
       return [typeof init === "function" ? init() : init, function () {}];
     },
-    useEffect() {},
+    useEffect(fn) {
+      if (opts.runEffects && typeof fn === "function") fn();
+    },
     useLayoutEffect() {},
     useRef(value) {
       return { current: value };
@@ -41,7 +43,7 @@ function makeReact(calls) {
   return react;
 }
 
-function boot() {
+function boot(opts = {}) {
   const store = new Map();
   const calls = { injected: [], registered: [], fetched: [] };
   const doc = {
@@ -96,7 +98,7 @@ function boot() {
   new vm.Script(src, { filename: "client.js" }).runInContext(ctxVm);
   assert.ok(factory, "client.js 未调用 __ModuleLoader__.load");
 
-  const React = makeReact(calls);
+  const React = makeReact(calls, opts);
   const exports = factory((name) => {
     if (name === "react") return React;
     throw new Error(`未知模块: ${name}`);
@@ -104,7 +106,7 @@ function boot() {
   assert.equal(typeof exports.apply, "function", "模块没有导出 apply");
 
   const fakeCtx = {
-    get: () => null,
+    get: opts.get || (() => null),
     remote: {},
     slots: {
       inject(key, cb) {
@@ -153,4 +155,38 @@ test("注册进去的组件能被真正渲染，不抛未定义错误", () => {
     assert.equal(typeof component, "function", `插槽 ${key} 注册的不是组件`);
     assert.doesNotThrow(() => renderAll(React.createElement(component, {}), React), `渲染 ${key} 的组件时抛错`);
   }
+});
+
+/**
+ * 0.4 起关联服务键改用冒号（`remote:pluginManager`），运行时把旧的 `remote.pluginManager`
+ * 归一化成冒号形式，但官方说明这是过渡兼容、后续破坏性发布会移除。这里按「兼容层已删」的宿主搭一个
+ * 只认冒号、别的键直接抛的 ctx：插件若还从点号键起步，就取不到服务、页签落在「不可用」。
+ */
+test("0.4 的冒号服务键下仍能取到插件管理器并查询组合包", async () => {
+  const stub = {
+    calls: [],
+    listBundles(arg) {
+      stub.calls.push(["listBundles", arg]);
+      return Promise.resolve({ ok: true, value: [{ name: "harness-deck", installed: true, enabled: true, rows: [] }] });
+    },
+    listPlugins() {
+      stub.calls.push(["listPlugins"]);
+      return Promise.resolve({ ok: true, value: [] });
+    }
+  };
+  const get = (key) => {
+    if (key !== "remote:pluginManager") throw new Error(`未知服务: ${key}`);
+    return stub;
+  };
+
+  const { calls, React } = boot({ get, runEffects: true });
+  const tab = calls.registered.find((item) => item.key === "plugins.tab");
+  assert.ok(tab, "未注册插件页搜索页签");
+  renderAll(React.createElement(tab.component, {}), React);
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.ok(
+    stub.calls.some((entry) => entry[0] === "listBundles"),
+    "搜索页签没有向插件管理器查询组合包：冒号服务键没被优先尝试"
+  );
 });
