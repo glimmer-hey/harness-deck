@@ -83,12 +83,12 @@ function boot(opts = {}) {
   const sandbox = {
     window: win,
     document: doc,
-    navigator: { userAgent: "node-test" },
+    navigator: { userAgent: opts.userAgent || "node-test" },
     location: { href: "http://127.0.0.1/" },
     setTimeout: win.setTimeout,
     clearTimeout: win.clearTimeout,
     console: { log() {}, warn() {}, error() {} },
-    fetch: win.fetch,
+    fetch: opts.fetch || win.fetch,
     MutationObserver: class { observe() {} disconnect() {} },
     Image: class { set src(_v) {} },
     FileReader: class {},
@@ -189,4 +189,31 @@ test("0.4 的冒号服务键下仍能取到插件管理器并查询组合包", a
     stub.calls.some((entry) => entry[0] === "listBundles"),
     "搜索页签没有向插件管理器查询组合包：冒号服务键没被优先尝试"
   );
+});
+
+/**
+ * 上游发版节奏里会同时存在「更高但降档」与「同档更高」两条：0.4.1-alpha.1 与 0.4.0-rc.2。
+ * 只留一个最新版的话，alpha 会把 rc.2 顶掉，用户点开胶囊只看得到 alpha 预览，读不到 rc.2 的说明。
+ * 这里用真实的 release 形状（tag 带产品名前缀）钉住：升级候选取同档更高的那版，预览候选才是降档那版。
+ */
+test("降档的内测版不挡住同档的新版：rc.1 运行时以 rc.2 为升级候选", async () => {
+  const releases = [
+    { tag_name: "harness-v0.4.1-alpha.1", name: "v0.4.1-alpha.1", html_url: "https://example.invalid/a", body: "alpha", published_at: "" },
+    { tag_name: "harness-v0.4.0-rc.2", name: "v0.4.0-rc.2", html_url: "https://example.invalid/b", body: "rc2", published_at: "" },
+    { tag_name: "harness-v0.4.0-rc.1", name: "v0.4.0-rc.1", html_url: "https://example.invalid/c", body: "rc1", published_at: "" }
+  ];
+  const fakeFetch = () => Promise.resolve({ ok: true, json: () => Promise.resolve(releases) });
+
+  const { calls, store } = boot({ userAgent: "DeepSeek Harness/0.4.0-rc.1", fetch: fakeFetch });
+  assert.equal(typeof calls.timer, "function", "启动时没有安排新版本检查");
+  await calls.timer();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+
+  const raw = store.get("harness-deck.update.v2");
+  assert.ok(raw, "检查完成后应写入更新缓存");
+  const cache = JSON.parse(raw);
+  assert.ok(cache.upgrade, "缓存里应记录升级候选（同档更高的那版）");
+  assert.equal(cache.upgrade.version, "0.4.0-rc.2", "升级候选应是同档更高的 rc.2，而不是降档的 alpha");
+  assert.ok(cache.latest, "缓存里应保留整体最新版，供预览入口使用");
+  assert.equal(cache.latest.version, "0.4.1-alpha.1", "预览候选应是整体最新的内测版");
 });

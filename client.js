@@ -21,7 +21,7 @@
  */
 (() => {
   const PLUGIN_ID = "harness-deck";
-  const PLUGIN_VERSION = "2.2.0";
+  const PLUGIN_VERSION = "2.2.1";
   const STYLE_ID = PLUGIN_ID + "-style";
   const CHIP_ID = PLUGIN_ID + "-chip";
   const STORAGE_KEY = PLUGIN_ID + ".config";
@@ -364,20 +364,43 @@
     return pa.pre < pb.pre ? -1 : 1;
   }
 
-  /** 已知的最新发行版；供胶囊的「有新版本」提示使用。 */
+  /**
+   * 两个候选，不能压成一个：
+   *   latestRelease   整体最高的那一版。可能是比当前更低档的内测，只作可选预览。
+   *   upgradeRelease  比当前更高、且稳定度不低于当前的那一版，这才是「有新版本」。
+   * 上游同一周会连发 0.4.1-alpha.1 与 0.4.0-rc.2：只留一个最新版时 alpha 会把 rc.2 顶掉，
+   * 用户点开胶囊只能看到 alpha 预览，读不到 rc.2 的说明。
+   */
   let latestRelease = null;
+  let upgradeRelease = null;
   function noteLatest(list) {
+    const floor = runningVersion ? stabilityOf(runningVersion) : 0;
     let best = null;
+    let bestUpgrade = null;
     for (const rel of list) {
       const v = tagVersion(rel && rel.tag_name) || tagVersion(rel && rel.name);
       if (!v) continue;
-      if (!best || compareVersions(v, best.version) > 0) best = { version: v, url: rel.html_url || "" };
+      const cand = { version: v, url: rel.html_url || "" };
+      if (!best || compareVersions(v, best.version) > 0) best = cand;
+      if (floor && stabilityOf(v) >= floor && (!bestUpgrade || compareVersions(v, bestUpgrade.version) > 0)) bestUpgrade = cand;
     }
-    if (!best || (latestRelease && latestRelease.version === best.version)) return;
+    const same = (a, b) => (a ? a.version : "") === (b ? b.version : "");
+    if (same(latestRelease, best) && same(upgradeRelease, bestUpgrade)) return;
     latestRelease = best;
+    upgradeRelease = bestUpgrade;
     try { ensureChip(); } catch (e) { /* ignore */ }
   }
-  const updateAvailable = () => !!(latestRelease && runningVersion && compareVersions(latestRelease.version, runningVersion) > 0);
+  /** 升级候选：比当前更高且不降档。 */
+  const upgradeTarget = () => (upgradeRelease && runningVersion && compareVersions(upgradeRelease.version, runningVersion) > 0 ? upgradeRelease : null);
+  /** 预览候选：比当前更高，但稳定度更低，只作可选预览。 */
+  const previewTarget = () => {
+    if (!latestRelease || !runningVersion) return null;
+    if (compareVersions(latestRelease.version, runningVersion) <= 0) return null;
+    return stabilityOf(latestRelease.version) < stabilityOf(runningVersion) ? latestRelease : null;
+  };
+  const updateAvailable = () => !!upgradeTarget();
+  /** 写进缓存的形态（只存识别出来的两版，正文仍按需拉）。 */
+  const cacheFace = (rel) => (rel ? { version: rel.version, url: rel.url } : null);
 
   /** 稳定度分档：alpha（内测）< beta（公测）< rc（发布候选）< 正式版。 */
   const STABILITY = { alpha: 1, beta: 2, rc: 3, stable: 4 };
@@ -399,8 +422,9 @@
    *  "preview" 更高版本但稳定度更低（如 rc → alpha）——只作可选预览，不推着用户升级
    */
   function updateKind() {
-    if (!updateAvailable()) return null;
-    return stabilityOf(latestRelease.version) < stabilityOf(runningVersion) ? "preview" : "upgrade";
+    if (upgradeTarget()) return "upgrade";
+    if (previewTarget()) return "preview";
+    return null;
   }
 
   /* 5 秒内的重复请求直接复用：打开浮层时「检查更新」与「取正文」用的是同一个接口。 */
@@ -418,7 +442,7 @@
   async function fetchNotes(version) {
     const list = await fetchReleases();
     noteLatest(list);
-    if (latestRelease) writeUpdate({ checkedAt: Date.now(), latest: { version: latestRelease.version, url: latestRelease.url } });
+    if (latestRelease || upgradeRelease) writeUpdate({ checkedAt: Date.now(), latest: cacheFace(latestRelease), upgrade: cacheFace(upgradeRelease) });
     const rel = list.find((item) => matchesRelease(item, version)) || null;
     return {
       version: version,
@@ -432,7 +456,9 @@
 
   /* ---------------- version: 最新版本检查 ---------------- */
 
-  const UPDATE_KEY = PLUGIN_ID + ".update.v1";
+  /* v2：缓存从「只有一个最新版」改成「升级候选 + 预览候选」，旧结构读不出 upgrade 字段，
+     会在 6 小时 TTL 内一直沿用旧结论、看不到同档新版；升键让它当场作废重扫。 */
+  const UPDATE_KEY = PLUGIN_ID + ".update.v2";
   const UPDATE_TTL = 6 * 3600 * 1000;
   const readUpdate = () => {
     try {
@@ -454,8 +480,9 @@
     const cached = readUpdate();
     const fresh = !!(cached && cached.checkedAt && Date.now() - cached.checkedAt < UPDATE_TTL);
     if (!force && fresh) {
-      if (cached.latest && cached.latest.version) {
-        latestRelease = cached.latest;
+      if ((cached.latest && cached.latest.version) || (cached.upgrade && cached.upgrade.version)) {
+        latestRelease = cached.latest && cached.latest.version ? cached.latest : null;
+        upgradeRelease = cached.upgrade && cached.upgrade.version ? cached.upgrade : null;
         try { ensureChip(); } catch (e) { /* ignore */ }
       }
       return { ok: true, version: (cached.latest && cached.latest.version) || "", at: cached.checkedAt };
@@ -464,8 +491,8 @@
       const list = await fetchReleases(force);
       noteLatest(list);
       const at = Date.now();
-      const latest = latestRelease ? { version: latestRelease.version, url: latestRelease.url } : null;
-      writeUpdate({ checkedAt: at, latest: latest });
+      const latest = cacheFace(latestRelease);
+      writeUpdate({ checkedAt: at, latest: latest, upgrade: cacheFace(upgradeRelease) });
       diag("update.check", { latest: latest ? latest.version : "" });
       return { ok: true, version: latest ? latest.version : "", at: at };
     } catch (e) {
@@ -663,10 +690,10 @@
       let text = "上次检查：" + scannedLabel(result.at);
       if (!result.ok) {
         text += " · 检查失败：" + String(result.error).slice(0, 60);
-      } else if (updateKind() === "upgrade") {
-        text += " · 有新版本 " + latestRelease.version;
-      } else if (updateKind() === "preview") {
-        text += " · 预览 " + latestRelease.version + "（" + stabilityLabel(latestRelease.version) + "）";
+      } else if (upgradeTarget()) {
+        text += " · 有新版本 " + upgradeTarget().version;
+      } else if (previewTarget()) {
+        text += " · 预览 " + previewTarget().version + "（" + stabilityLabel(previewTarget().version) + "）";
       } else if (result.version) {
         text += " · 已是最新（" + result.version + "）";
       }
@@ -682,7 +709,7 @@
         if (overlay !== ui.veil) return;
         ui.scanBtn.disabled = false;
         ui.scanBtn.textContent = "检查更新";
-        if (result.ok && updateKind() === "upgrade" && latestRelease.version !== ui.target) { openOverlay(ui.version); return; }
+        if (result.ok && upgradeTarget() && upgradeTarget().version !== ui.target) { openOverlay(ui.version); return; }
         ui.paintScan(result);
       });
     });
@@ -693,10 +720,10 @@
   /** 只换内容：标题、档位、切换入口、meta、正文、底栏状态，壳子不动。 */
   function renderOverlay(ui, version, exact) {
     const token = (ui.renderToken += 1);
-    const upgrade = updateKind() === "upgrade";
-    const preview = updateKind() === "preview";
-    const showingLatest = !exact && upgrade && latestRelease && latestRelease.version !== version;
-    const target = showingLatest ? latestRelease.version : version;
+    const up = upgradeTarget();
+    const pv = previewTarget();
+    const showingLatest = !exact && !!up && up.version !== version;
+    const target = showingLatest ? up.version : version;
     ui.version = version || "";
     ui.exact = exact;
     ui.target = target || "";
@@ -707,14 +734,14 @@
 
     /* 切换入口仍是两条链接，本轮只改渲染机制，不改入口形态。 */
     ui.actionRow.textContent = "";
-    const showPreviewOffer = preview && (!exact || version === runningVersion);
-    const showBack = exact && preview && version !== runningVersion;
+    const showPreviewOffer = !!pv && pv.version !== target && (!exact || version === runningVersion);
+    const showBack = !!pv && exact && version !== runningVersion;
     if (showPreviewOffer) {
       ui.actionRow.appendChild(pillAction(
-        "预览 " + latestRelease.version + " 说明",
+        "预览 " + pv.version + " 说明",
         "link",
-        () => openOverlay(latestRelease.version, true),
-        "查看 " + latestRelease.version + " 的更新说明"
+        () => openOverlay(pv.version, true),
+        "查看 " + pv.version + " 的更新说明"
       ));
     }
     if (showBack) {
@@ -784,7 +811,7 @@
     /* 自动检查只刷新「上次检查」与最新版本状态；扫出新的未安装版时换成新版内容。 */
     checkLatest(false).then((result) => {
       if (token !== ui.renderToken) return;
-      if (result.ok && updateKind() === "upgrade" && latestRelease.version !== target) { openOverlay(version); return; }
+      if (result.ok && upgradeTarget() && upgradeTarget().version !== target) { openOverlay(version); return; }
       ui.paintScan(result);
     });
 

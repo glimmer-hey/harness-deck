@@ -53,25 +53,33 @@ test("有新版本时胶囊使用宿主主题色", () => {
 test("稳定度分档：alpha < beta < rc < 正式，降档只算可选预览", () => {
   assert.ok(/const STABILITY = \{ alpha: 1, beta: 2, rc: 3, stable: 4 \}/.test(src), "应有稳定度分档表");
   assert.ok(/function updateKind\(\)/.test(src), "应有 updateKind() 区分升级与预览");
-  assert.ok(/=== "preview"/.test(src), "降档应走 preview 分支");
-  assert.ok(/预览 " \+ latestRelease\.version/.test(src), "降档时状态行应用「预览」措辞，而不是「有新版本」");
+  assert.ok(/return "preview"/.test(src), "降档应走 preview 分支");
+  assert.ok(/预览 " \+ previewTarget\(\)\.version/.test(src), "降档时状态行应用「预览」措辞，而不是「有新版本」");
+});
+
+test("升级候选与预览候选分开：降档的内测版不占「有新版本」", () => {
+  assert.ok(/let upgradeRelease = null/.test(src), "应单独记录升级候选");
+  assert.ok(/const upgradeTarget = \(\) =>/.test(src), "应有升级候选的取值函数");
+  assert.ok(/const previewTarget = \(\) =>/.test(src), "应有预览候选的取值函数");
+  assert.ok(/stabilityOf\(v\) >= floor/.test(src), "升级候选的判定应按稳定度下限筛，而不是只挑最高版");
+  assert.ok(/showingLatest \? up\.version : version/.test(src), "默认展示的应是升级候选，不是降档的内测版");
 });
 
 test("可点徽标用 link 档：蓝色、无下划线", () => {
   assert.ok(/tone === "link"/.test(src), "pill 应有 link 档定义");
-  assert.ok(/"预览 " \+ latestRelease\.version \+ " 说明"[\s\S]{0,60}"link"/.test(src), "预览入口应用 link 档");
+  assert.ok(/"预览 " \+ pv\.version \+ " 说明"[\s\S]{0,60}"link"/.test(src), "预览入口应用 link 档");
   assert.ok(/\+ " 说明"[\s\S]{0,40}"link"/.test(src), "返回入口应用 link 档");
   assert.ok(!/text-decoration:underline/.test(src), "link 档不应带下划线");
 });
 test("返回当前版只在展示非当前版时出现，且点击后退出精确模式", () => {
-  assert.ok(/const showBack = exact && preview && version !== runningVersion/.test(src), "展示当前版时不应出现返回按钮");
+  assert.ok(/const showBack = !!pv && exact && version !== runningVersion/.test(src), "展示当前版时不应出现返回按钮");
   assert.ok(/openOverlay\(runningVersion\)/.test(src), "返回时应退出 exact 模式，否则按钮不会消失");
   assert.ok(!/openOverlay\(runningVersion, true\)/.test(src), "返回按钮不能带 exact=true");
 });
 
 test("降档预览：入口可点、能来回切、底部不再多一颗按钮", () => {
   assert.ok(/const pillAction = \(text, tone, onClick, title\)/.test(src), "可点徽标应复用同一套 pill 样式");
-  assert.ok(/预览 " \+ latestRelease\.version \+ " 说明"/.test(src), "预览入口文案应直接说「预览 X 说明」");
+  assert.ok(/预览 " \+ pv\.version \+ " 说明"/.test(src), "预览入口文案应直接说「预览 X 说明」");
   assert.ok(/返回当前版 " \+ \(runningVersion \|\| ""\) \+ " 说明"/.test(src), "返回入口文案应说「返回当前版 X 说明」");
   assert.ok(!/peek/.test(src), "底部不应再有独立的「查看 X 说明」按钮");
 });
