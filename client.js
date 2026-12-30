@@ -21,7 +21,7 @@
  */
 (() => {
   const PLUGIN_ID = "harness-deck";
-  const PLUGIN_VERSION = "2.2.1";
+  const PLUGIN_VERSION = "2.2.2";
   const STYLE_ID = PLUGIN_ID + "-style";
   const CHIP_ID = PLUGIN_ID + "-chip";
   const STORAGE_KEY = PLUGIN_ID + ".config";
@@ -431,12 +431,25 @@
   let releasesMemo = null;
   async function fetchReleases(force) {
     if (!force && releasesMemo && Date.now() - releasesMemo.at < 5000) return releasesMemo.list;
-    const res = await fetch("https://api.github.com/repos/" + REPO + "/releases?per_page=10", { headers: { accept: "application/vnd.github+json" } });
-    if (!res.ok) throw new Error("HTTP " + res.status);
-    const list = await res.json();
-    const value = Array.isArray(list) ? list : [];
-    releasesMemo = { at: Date.now(), list: value };
-    return value;
+    /* 没有超时的话，请求一旦被挂住，浮层会永远停在「正在读取…」，用户看不出是失败还是慢。 */
+    const abort = typeof AbortController === "function" ? new AbortController() : null;
+    const timer = abort ? setTimeout(() => { try { abort.abort(); } catch (e) { /* ignore */ } }, 8000) : 0;
+    try {
+      const res = await fetch("https://api.github.com/repos/" + REPO + "/releases?per_page=10", {
+        headers: { accept: "application/vnd.github+json" },
+        signal: abort ? abort.signal : undefined
+      });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const list = await res.json();
+      const value = Array.isArray(list) ? list : [];
+      releasesMemo = { at: Date.now(), list: value };
+      return value;
+    } catch (error) {
+      if (abort && abort.signal && abort.signal.aborted) throw new Error("请求超时（8 秒），网络或代理没有返回 GitHub");
+      throw error;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
   }
 
   async function fetchNotes(version) {
@@ -709,7 +722,7 @@
         if (overlay !== ui.veil) return;
         ui.scanBtn.disabled = false;
         ui.scanBtn.textContent = "检查更新";
-        if (result.ok && upgradeTarget() && upgradeTarget().version !== ui.target) { openOverlay(ui.version); return; }
+        if (result.ok && !ui.exact && upgradeTarget() && upgradeTarget().version !== ui.target) { openOverlay(ui.version, ui.exact); return; }
         ui.paintScan(result);
       });
     });
@@ -734,8 +747,19 @@
 
     /* 切换入口仍是两条链接，本轮只改渲染机制，不改入口形态。 */
     ui.actionRow.textContent = "";
-    const showPreviewOffer = !!pv && pv.version !== target && (!exact || version === runningVersion);
-    const showBack = !!pv && exact && version !== runningVersion;
+    const showPreviewOffer = !!pv && pv.version !== target;
+    /* 只要看的不是当前安装的版本，就给一条回到当前版的入口；带 exact 进去，否则又会被自动跳回新版。 */
+    const showBack = !!runningVersion && !!target && target !== runningVersion;
+    /* 看的是当前版时，新版本那一档同样要留入口，否则离开新版就再也回不去。 */
+    const showUpgradeOffer = !!up && up.version !== target;
+    if (showUpgradeOffer) {
+      ui.actionRow.appendChild(pillAction(
+        "新版本 " + up.version + " 说明",
+        "link",
+        () => openOverlay(up.version, true),
+        "查看 " + up.version + " 的更新说明"
+      ));
+    }
     if (showPreviewOffer) {
       ui.actionRow.appendChild(pillAction(
         "预览 " + pv.version + " 说明",
@@ -748,7 +772,7 @@
       ui.actionRow.appendChild(pillAction(
         "返回当前版 " + (runningVersion || "") + " 说明",
         "link",
-        () => openOverlay(runningVersion),
+        () => openOverlay(runningVersion, true),
         "回到当前安装版本的说明"
       ));
     }
@@ -811,7 +835,8 @@
     /* 自动检查只刷新「上次检查」与最新版本状态；扫出新的未安装版时换成新版内容。 */
     checkLatest(false).then((result) => {
       if (token !== ui.renderToken) return;
-      if (result.ok && upgradeTarget() && upgradeTarget().version !== target) { openOverlay(version); return; }
+      /* 只在用户没指定版本时自动跳到新版；用户点了「预览」「返回当前版」时不要把他弹回去。 */
+      if (result.ok && !exact && upgradeTarget() && upgradeTarget().version !== target) { openOverlay(version, exact); return; }
       ui.paintScan(result);
     });
 

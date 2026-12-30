@@ -72,9 +72,9 @@ test("可点徽标用 link 档：蓝色、无下划线", () => {
   assert.ok(!/text-decoration:underline/.test(src), "link 档不应带下划线");
 });
 test("返回当前版只在展示非当前版时出现，且点击后退出精确模式", () => {
-  assert.ok(/const showBack = !!pv && exact && version !== runningVersion/.test(src), "展示当前版时不应出现返回按钮");
-  assert.ok(/openOverlay\(runningVersion\)/.test(src), "返回时应退出 exact 模式，否则按钮不会消失");
-  assert.ok(!/openOverlay\(runningVersion, true\)/.test(src), "返回按钮不能带 exact=true");
+  assert.ok(/const showBack = !!runningVersion && !!target && target !== runningVersion/.test(src), "只在看的不是当前安装版本时才出现返回入口");
+  assert.ok(/openOverlay\(runningVersion, true\)/.test(src), "返回必须带 exact=true：不带的话自动跳转逻辑会立刻把人弹回新版，当前版说明永远打不开");
+  assert.ok(/if \(result\.ok && !exact && upgradeTarget\(\)/.test(src), "自动跳新版只能在用户没指定版本时发生");
 });
 
 test("降档预览：入口可点、能来回切、底部不再多一颗按钮", () => {
@@ -82,6 +82,12 @@ test("降档预览：入口可点、能来回切、底部不再多一颗按钮",
   assert.ok(/预览 " \+ pv\.version \+ " 说明"/.test(src), "预览入口文案应直接说「预览 X 说明」");
   assert.ok(/返回当前版 " \+ \(runningVersion \|\| ""\) \+ " 说明"/.test(src), "返回入口文案应说「返回当前版 X 说明」");
   assert.ok(!/peek/.test(src), "底部不应再有独立的「查看 X 说明」按钮");
+});
+
+test("三个版本目标都能点到：当前版、新版本、预览", () => {
+  assert.ok(/const showUpgradeOffer = !!up && up\.version !== target/.test(src), "看当前版时必须留着「新版本」入口，否则离开新版就回不去");
+  assert.ok(/新版本 " \+ up\.version \+ " 说明"/.test(src), "新版本入口要有自己的文案");
+  assert.ok(/openOverlay\(up\.version, true\)/.test(src), "新版本入口要带 exact，避免被自动跳转接管");
 });
 test("浮层底部单行不换行：状态文字省略、按钮各自固定宽", () => {
   assert.ok(/flex-wrap:nowrap;overflow:hidden/.test(src), "底部应禁止默认换行");
